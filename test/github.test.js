@@ -9,6 +9,7 @@ const {
   needsReReview,
   classifyGhError,
   runGh,
+  fetchDashboardData,
 } = require('../lib/github');
 
 describe('analyze', () => {
@@ -193,5 +194,63 @@ describe('gh typed errors', () => {
       () => runGh({ query: '{ viewer { login } }' }, { exec: fakeExec }),
       (err) => err.code === 'gh-missing',
     );
+  });
+});
+
+describe('fetchDashboardData following query', () => {
+  const emptySearch = (withViewer) => ({
+    data: {
+      ...(withViewer ? { viewer: { login: 'alex', avatarUrl: null }, rateLimit: { cost: 1, remaining: 4999 } } : {}),
+      search: { nodes: [] },
+    },
+  });
+
+  it('skips the following query when no users are followed', async () => {
+    const calls = [];
+    const runner = async (payload) => {
+      calls.push(payload);
+      return emptySearch(calls.length === 1);
+    };
+    const res = await fetchDashboardData('org:acme', { runner, following: [] });
+    assert.equal(calls.length, 3);
+    assert.deepEqual(res.followingPrs, []);
+  });
+
+  it('runs the 4th following query with author qualifiers and keeps duplicates', async () => {
+    const calls = [];
+    const prNode = {
+      id: 'PR_99',
+      url: 'https://example.com/acme/web-app/pull/99',
+      number: 99,
+      title: 'Shared PR',
+      isDraft: false,
+      createdAt: '2026-01-01T10:00:00Z',
+      updatedAt: '2026-01-02T10:00:00Z',
+      additions: 12,
+      deletions: 3,
+      repository: { nameWithOwner: 'acme/web-app' },
+      author: { __typename: 'User', login: 'alice', avatarUrl: null },
+      reviewDecision: 'APPROVED',
+      commits: { nodes: [] },
+      reviewThreads: { nodes: [{ isResolved: false }] },
+      reviewRequests: { nodes: [{ requestedReviewer: { login: 'alex' } }] },
+    };
+    const runner = async (payload) => {
+      calls.push(payload);
+      const q = payload.variables.q;
+      if (q.includes('author:@me')) return emptySearch(true);
+      if (q.includes('review-requested:@me') || q.includes('author:alice')) {
+        return { data: { search: { nodes: [prNode] } } };
+      }
+      return emptySearch(false);
+    };
+    const res = await fetchDashboardData('org:acme', { runner, following: ['alice', 'bob'] });
+    assert.equal(calls.length, 4);
+    assert.ok(calls[3].variables.q.includes('author:alice author:bob org:acme'));
+    assert.equal(res.review.length, 1);
+    assert.equal(res.followingPrs.length, 1);
+    assert.equal(res.followingPrs[0].url, prNode.url);
+    assert.equal(res.followingPrs[0].unresolved, 1);
+    assert.deepEqual(res.followingPrs[0].reviewers, ['alex']);
   });
 });

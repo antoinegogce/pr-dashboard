@@ -88,13 +88,14 @@ function printWarnings(warnings) {
   for (const w of warnings) console.warn(`[config] ${w}`);
 }
 
-function startServer(config, { demo = false } = {}) {
-  const dashboard = demo ? createDemoDashboard(config) : createDashboard(config);
+function startServer(config, { demo = false, configFile = null } = {}) {
+  const dashboard = demo ? createDemoDashboard(config) : createDashboard(config, { configFile });
   const server = createServer({
     port: config.port,
     version: pkg.version,
     getState: dashboard.getState,
     refresh: dashboard.poll,
+    updateFollowing: dashboard.updateFollowing,
   });
 
   const shutdown = () => {
@@ -283,16 +284,16 @@ async function main(argv = process.argv.slice(2)) {
   else if (values['test-notify']) command = 'test-notify';
 
   const flags = { port: values.port, lang: values.lang };
-  const { config, warnings } = loadConfig({ flags });
+  const { config, warnings, configFile } = loadConfig({ flags });
 
   switch (command) {
     case 'start':
       printWarnings(warnings);
-      startServer(config, { demo: false });
+      startServer(config, { demo: false, configFile });
       return null; // keeps running
     case 'demo':
       printWarnings(warnings);
-      startServer(config, { demo: true });
+      startServer(config, { demo: true, configFile });
       return null; // keeps running
     case 'background':
       printWarnings(warnings);

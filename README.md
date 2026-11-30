@@ -9,6 +9,7 @@ A lightweight, local GitHub pull request and review dashboard powered by the [`g
 - **Review queue**: PRs waiting on your review (oldest first, highlighting overdue requests) with bot PRs folded into a separate collapsible section.
 - **Re-reviews**: PRs you already reviewed that received new commits since your last review, prioritizing ones where you requested changes.
 - **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs and includes a one-click **Copy for Slack** button), and *Drafts*.
+- **Follow teammates**: optional collapsible *Following* section (collapsed by default) to keep an eye on teammates' open PRs, CI status, and review state — manage `@username` handles directly from the UI or in config.
 - **Quick repository filter**: clickable chips appear automatically when PRs span multiple repositories (press `Esc` to reset).
 - **Status favicon**: dynamically updates the browser tab icon (red = needs attention, blue = review requested, green = ready to merge, gray = all clear) so status stays visible on pinned tabs.
 - **Recent activity & desktop notifications**: tracks status transitions, new review threads, merges, and closures (including by teammates), with native notifications on Windows, macOS, and Linux.
@@ -90,6 +91,7 @@ Example `~/.pr-dashboard/config.json`:
   "staleDays": 3,
   "notify": true,
   "filter": "org:acme",
+  "following": ["alice", "bob"],
   "lang": "en"
 }
 ```
@@ -101,6 +103,7 @@ Example `~/.pr-dashboard/config.json`:
 | `staleDays` | `PRD_STALE_DAYS` | `3` | Days before an idle PR or review request is flagged (`1`–`365`) |
 | `notify` | `PRD_NOTIFY` | `true` | Enable desktop notifications (`true`/`false`, `1`/`0`) |
 | `filter` | `PRD_FILTER` | `""` | Extra GitHub search qualifier appended to every query (e.g. `org:acme`) |
+| `following` | `PRD_FOLLOWING` | `[]` | GitHub usernames to follow (array in JSON or comma-separated in env, max 20; also editable from the UI) |
 | `lang` | `PRD_LANG` | auto | Force UI and notification language (`en` or `fr`) |
 | — | `PRD_CONFIG` | `~/.pr-dashboard/config.json` | Custom path to the JSON config file |
 
@@ -124,7 +127,7 @@ node server.js test-notify
 - **No credential handling**: PR Dashboard never reads, stores, or passes GitHub tokens. All GitHub API requests go through your existing `gh` CLI session.
 - **Zero dependencies**: no third-party npm packages are installed or loaded at runtime.
 - **Localhost only**: the HTTP server binds strictly to `127.0.0.1`.
-- **Hardened HTTP**: enforces a strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a static file allowlist, `Host` header validation against DNS rebinding, and `Origin` / `Sec-Fetch-Site` validation on `POST /api/refresh`.
+- **Hardened HTTP**: enforces a strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a static file allowlist, `Host` header validation against DNS rebinding, and `Origin` / `Sec-Fetch-Site` validation on `POST /api/refresh` and `POST /api/following`.
 - **Safe process control**: `stop` and `status` verify the target via `GET /api/health` (`app === "pr-dashboard"`) before signaling the PID.
 - **Local data only**: PR state is kept in memory; the only files written are `~/.pr-dashboard/dashboard.log` and your optional `~/.pr-dashboard/config.json`.
 

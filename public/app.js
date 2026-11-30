@@ -17,6 +17,18 @@ const UI = {
     rereviewTitle: (n) => `Needs re-review (${n})`,
     rereviewEmpty: 'No new commits on PRs you reviewed.',
     mineTitle: (n) => `My PRs (${n})`,
+    followingTitle: (prs, users) => (users
+      ? `Following (${prs} PR${prs === 1 ? '' : 's'} · ${users} ${users === 1 ? 'person' : 'people'})`
+      : 'Following (0)'),
+    followingPlaceholder: '@username',
+    followingInputLabel: 'GitHub username to follow',
+    followingAdd: 'Follow',
+    followingAdding: 'Adding…',
+    followingRemove: (u) => `Unfollow @${u}`,
+    followingEmptyUsers: 'Add a @username above to track their open PRs.',
+    followingEmptyPrs: 'No open PRs from followed users.',
+    followingBy: (author, when) => `by ${author} · updated ${when}`,
+    followingInvalid: 'Enter a valid GitHub username (e.g. @alice).',
     activityTitle: 'Recent activity',
     activityEmpty: 'Nothing yet. Changes will appear here (and as desktop notifications).',
     copySlack: 'Copy for Slack',
@@ -72,6 +84,18 @@ const UI = {
     rereviewTitle: (n) => `À re-reviewer (${n})`,
     rereviewEmpty: 'Aucun nouveau commit sur les PR que tu as reviewées.',
     mineTitle: (n) => `Mes PR (${n})`,
+    followingTitle: (prs, users) => (users
+      ? `Personnes suivies (${prs} PR · ${users})`
+      : 'Personnes suivies (0)'),
+    followingPlaceholder: '@utilisateur',
+    followingInputLabel: 'Compte GitHub à suivre',
+    followingAdd: 'Suivre',
+    followingAdding: 'Chargement…',
+    followingRemove: (u) => `Ne plus suivre @${u}`,
+    followingEmptyUsers: 'Ajoute un compte @utilisateur ci-dessus pour suivre ses PR ouvertes.',
+    followingEmptyPrs: 'Aucune PR ouverte chez les personnes suivies.',
+    followingBy: (author, when) => `par ${author} · mise à jour ${when}`,
+    followingInvalid: 'Saisis un nom d’utilisateur GitHub valide (ex. @alice).',
     activityTitle: 'Activité récente',
     activityEmpty: 'Rien pour l’instant. Les changements apparaîtront ici (et en notification).',
     copySlack: 'Copier pour Slack',
@@ -133,9 +157,12 @@ const EVENT_CLASS = {
 };
 
 const FRESH_MS = 15 * 60 * 1000;
+const LOGIN_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/i;
 let currentLang = /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
 let selectedRepo = null;
 let lastState = null;
+let requestSeq = 0;
+let mutatingFollowing = false;
 
 const ui = (lang) => UI[lang] || UI.en;
 
@@ -307,6 +334,32 @@ function reReviewCard(p, fresh, t) {
   );
 }
 
+function followingAccent(p) {
+  if (p.isDraft) return 'gray';
+  if (p.ci === 'FAILURE' || p.ci === 'ERROR' || p.reviewDecision === 'CHANGES_REQUESTED') return 'red';
+  if (p.reviewDecision === 'APPROVED' && (p.ci === 'SUCCESS' || p.ci === null)) return 'green';
+  return 'amber';
+}
+
+function followingCard(p, fresh, t) {
+  return card(p, fresh, followingAccent(p),
+    avatarEl(p.author, p.authorAvatar),
+    h('div', { class: 'body' },
+      repoLine(p),
+      link('title', p.url, p.title),
+      h('div', { class: 'sub' }, t.followingBy(p.author, ago(p.updatedAt, t))),
+      h('div', { class: 'badges' },
+        p.isDraft && badge('neutral', t.draft),
+        ciBadges(p, t),
+        reviewBadge(p.reviewDecision, t),
+        p.unresolved > 0 && badge('warn', t.unresolved(p.unresolved)),
+        p.reviewers?.length > 0 && badge('neutral', t.waitingOn(p.reviewers.join(', '))),
+        badge('neutral', `+${p.additions} −${p.deletions}`),
+      ),
+    ),
+  );
+}
+
 function pickFavicon({ error, mine, review, reReview }) {
   if (error || mine.some((p) => p.category === 'fix')) return '/favicon-alert.svg';
   if (review.some((p) => !p.isBot) || reReview.some((p) => !p.isBot)) return '/favicon-review.svg';
@@ -320,22 +373,29 @@ function updateFavicon(href) {
 }
 
 function collectRepos(s) {
+  const seenUrls = new Set();
   const counts = new Map();
-  for (const list of [s.mine, s.review, s.reReview || []]) {
+  let totalUniquePrs = 0;
+  for (const list of [s.mine, s.review, s.reReview || [], s.followingPrs || []]) {
     for (const p of list) {
-      if (p.repo) counts.set(p.repo, (counts.get(p.repo) || 0) + 1);
+      if (!p.repo) continue;
+      if (p.url && seenUrls.has(p.url)) continue;
+      if (p.url) seenUrls.add(p.url);
+      totalUniquePrs += 1;
+      counts.set(p.repo, (counts.get(p.repo) || 0) + 1);
     }
   }
   for (const e of s.events || []) {
     if (e.repo && !counts.has(e.repo)) counts.set(e.repo, 0);
   }
-  return [...counts.entries()].sort((a, b) => short(a[0]).localeCompare(short(b[0])) || a[0].localeCompare(b[0]));
+  const repos = [...counts.entries()].sort((a, b) => short(a[0]).localeCompare(short(b[0])) || a[0].localeCompare(b[0]));
+  return { repos, totalUniquePrs };
 }
 
 function renderRepoFilter(s, t) {
   const nav = document.getElementById('repo-filter');
   nav.setAttribute('aria-label', t.filterLabel);
-  const repos = collectRepos(s);
+  const { repos, totalUniquePrs } = collectRepos(s);
   if (selectedRepo && !repos.some(([r]) => r === selectedRepo)) selectedRepo = null;
   if (repos.length < 2) {
     nav.hidden = true;
@@ -349,7 +409,6 @@ function renderRepoFilter(s, t) {
     shortCounts.set(name, (shortCounts.get(name) || 0) + 1);
   }
 
-  const totalPrs = s.mine.length + s.review.length + (s.reReview || []).length;
   const makeChip = (repo, label, count) => {
     const active = selectedRepo === repo;
     const btn = h(
@@ -372,9 +431,47 @@ function renderRepoFilter(s, t) {
 
   nav.hidden = false;
   nav.replaceChildren(
-    makeChip(null, t.allRepos, totalPrs),
+    makeChip(null, t.allRepos, totalUniquePrs),
     ...repos.map(([r, count]) => makeChip(r, shortCounts.get(short(r)) > 1 ? r : short(r), count)),
   );
+}
+
+function showFollowingError(msg) {
+  const el = document.getElementById('following-error');
+  el.hidden = !msg;
+  el.textContent = msg || '';
+}
+
+async function mutateFollowing(action, login) {
+  showFollowingError('');
+  const addBtn = document.getElementById('following-add');
+  const input = document.getElementById('following-input');
+  const t = ui(currentLang);
+  const seq = ++requestSeq;
+  mutatingFollowing = true;
+  addBtn.disabled = true;
+  input.disabled = true;
+  if (action === 'add') addBtn.textContent = t.followingAdding;
+  try {
+    const res = await fetch('/api/following', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, login }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(payload.error || `HTTP ${res.status}`);
+    }
+    if (action === 'add') input.value = '';
+    if (seq === requestSeq) render(payload);
+  } catch (e) {
+    showFollowingError(e.message);
+  } finally {
+    mutatingFollowing = false;
+    addBtn.disabled = false;
+    input.disabled = false;
+    addBtn.textContent = ui(currentLang).followingAdd;
+  }
 }
 
 const byDate = (key, dir = 1) => (a, b) => dir * (new Date(a[key]) - new Date(b[key]));
@@ -389,6 +486,11 @@ function render(s) {
 
   document.getElementById('refresh').textContent = t.refresh;
   document.getElementById('activity-title').textContent = t.activityTitle;
+
+  const followInput = document.getElementById('following-input');
+  followInput.placeholder = t.followingPlaceholder;
+  followInput.setAttribute('aria-label', t.followingInputLabel);
+  document.getElementById('following-add').textContent = t.followingAdd;
 
   const err = document.getElementById('error');
   err.hidden = !s.error;
@@ -458,6 +560,26 @@ function render(s) {
     );
   }));
 
+  // Following: collapsed by default, includes duplicates of PRs already shown above
+  const followedUsers = s.following || [];
+  const followingPrs = (s.followingPrs || []).filter(matchRepo).sort(byDate('updatedAt', -1));
+  document.getElementById('following-title').textContent = t.followingTitle(followingPrs.length, followedUsers.length);
+  document.getElementById('following-tags').replaceChildren(...followedUsers.map((u) => {
+    const removeBtn = h('button', {
+      type: 'button',
+      class: 'user-tag-remove',
+      title: t.followingRemove(u),
+      'aria-label': t.followingRemove(u),
+    }, '×');
+    removeBtn.addEventListener('click', () => mutateFollowing('remove', u));
+    return h('span', { class: 'user-tag' }, `@${u}`, removeBtn);
+  }));
+  document.getElementById('following').replaceChildren(
+    ...(followingPrs.length
+      ? followingPrs.map((p) => followingCard(p, fresh, t))
+      : emptyMsg(followedUsers.length ? t.followingEmptyPrs : t.followingEmptyUsers)),
+  );
+
   document.getElementById('activity').replaceChildren(
     ...(filteredEvents.length
       ? filteredEvents.map((e) => h('li', null,
@@ -469,13 +591,28 @@ function render(s) {
   );
 }
 
+async function submitFollow() {
+  const input = document.getElementById('following-input');
+  const cleaned = input.value.trim().replace(/^@+/, '');
+  if (!LOGIN_RE.test(cleaned)) {
+    showFollowingError(ui(currentLang).followingInvalid);
+    input.focus();
+    return;
+  }
+  await mutateFollowing('add', cleaned);
+}
+
 async function load(method = 'GET') {
+  if (method === 'GET' && mutatingFollowing) return;
+  const seq = ++requestSeq;
   const url = method === 'POST' ? '/api/refresh' : '/api/state';
   try {
     const res = await fetch(url, { method });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    render(await res.json());
+    const data = await res.json();
+    if (seq === requestSeq) render(data);
   } catch (e) {
+    if (seq !== requestSeq) return;
     const t = ui(currentLang);
     const err = document.getElementById('error');
     err.hidden = false;
@@ -490,8 +627,19 @@ document.getElementById('refresh').addEventListener('click', async (ev) => {
   ev.target.disabled = false;
 });
 
+document.getElementById('following-add').addEventListener('click', submitFollow);
+document.getElementById('following-input').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter') {
+    ev.preventDefault();
+    submitFollow();
+  } else if (ev.key === 'Escape') {
+    showFollowingError('');
+    ev.target.blur();
+  }
+});
+
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && selectedRepo && lastState) {
+  if (ev.key === 'Escape' && document.activeElement?.tagName !== 'INPUT' && selectedRepo && lastState) {
     selectedRepo = null;
     render(lastState);
   }

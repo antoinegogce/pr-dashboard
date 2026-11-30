@@ -8,18 +8,23 @@ const path = require('node:path');
 const { createServer, CSP, APP_ID } = require('../lib/http');
 const { checkHealth } = require('../server');
 
-function request({ port, method = 'GET', reqPath = '/', headers = {} }) {
+function request({ port, method = 'GET', reqPath = '/', headers = {}, body = null }) {
   return new Promise((resolve, reject) => {
+    const reqHeaders = { ...headers };
+    if (body !== null && reqHeaders['Content-Length'] === undefined) {
+      reqHeaders['Content-Length'] = Buffer.byteLength(body);
+    }
     const req = http.request(
-      { host: '127.0.0.1', port, method, path: reqPath, headers },
+      { host: '127.0.0.1', port, method, path: reqPath, headers: reqHeaders },
       (res) => {
-        let body = '';
+        let resBody = '';
         res.setEncoding('utf8');
-        res.on('data', (chunk) => { body += chunk; });
-        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+        res.on('data', (chunk) => { resBody += chunk; });
+        res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: resBody }));
       },
     );
     req.on('error', reject);
+    if (body !== null) req.write(body);
     req.end();
   });
 }
@@ -28,13 +33,39 @@ describe('HTTP server hardening', () => {
   let server;
   let port;
   let refreshCount = 0;
+  let followed = [];
 
   before(async () => {
     server = createServer({
       port: 0,
       version: '0.1.0-test',
-      getState: () => ({ viewer: { login: 'alex' }, mine: [], review: [], reReview: [], events: [], lang: 'en' }),
+      getState: () => ({
+        viewer: { login: 'alex' },
+        mine: [],
+        review: [],
+        reReview: [],
+        following: [...followed],
+        followingPrs: [],
+        events: [],
+        lang: 'en',
+      }),
       refresh: async () => { refreshCount += 1; },
+      updateFollowing: async ({ action, login }) => {
+        if (action !== 'add' && action !== 'remove') {
+          const err = new Error('Invalid action');
+          err.statusCode = 400;
+          throw err;
+        }
+        const cleaned = String(login || '').trim().replace(/^@+/, '').toLowerCase();
+        if (!/^[a-z0-9-]+$/i.test(cleaned)) {
+          const err = new Error('Invalid GitHub username');
+          err.statusCode = 400;
+          throw err;
+        }
+        if (action === 'add' && !followed.includes(cleaned)) followed.push(cleaned);
+        if (action === 'remove') followed = followed.filter((u) => u !== cleaned);
+        return { following: [...followed] };
+      },
       logger: { error() {} },
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -122,6 +153,73 @@ describe('HTTP server hardening', () => {
     });
     assert.equal(sameOrigin.status, 200);
     assert.equal(refreshCount, before + 1);
+  });
+
+  it('protects POST /api/following against CSRF, invalid payloads, and oversized bodies', async () => {
+    const foreign = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/following',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', login: 'alice' }),
+    });
+    assert.equal(foreign.status, 403);
+
+    const crossSite = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/following',
+      headers: { 'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', login: 'alice' }),
+    });
+    assert.equal(crossSite.status, 403);
+
+    const badJson = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/following',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Content-Type': 'application/json' },
+      body: '{invalid',
+    });
+    assert.equal(badJson.status, 400);
+
+    const tooLarge = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/following',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', login: 'a'.repeat(3000) }),
+    });
+    assert.equal(tooLarge.status, 413);
+
+    const badLogin = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/following',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', login: 'bad user' }),
+    });
+    assert.equal(badLogin.status, 400);
+
+    const added = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/following',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'add', login: '@Alice' }),
+    });
+    assert.equal(added.status, 200);
+    assert.deepEqual(JSON.parse(added.body).following, ['alice']);
+
+    const removed = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/following',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'remove', login: 'alice' }),
+    });
+    assert.equal(removed.status, 200);
+    assert.deepEqual(JSON.parse(removed.body).following, []);
   });
 
   it('returns 404 for non-whitelisted paths and traversal attempts', async () => {

@@ -40,6 +40,21 @@
   </section>
 
   <section>
+    <details class="following-wrap" id="following-wrap">
+      <summary class="section-summary" id="following-title">Following (0)</summary>
+      <div class="following-bar">
+        <div class="following-add-row">
+          <input id="following-input" type="text" placeholder="@username" autocomplete="off" spellcheck="false" maxlength="40" aria-label="GitHub username to follow">
+          <button id="following-add" type="button">Follow</button>
+        </div>
+        <div class="following-tags" id="following-tags"></div>
+      </div>
+      <div class="following-error" id="following-error" hidden></div>
+      <div class="grid" id="following"></div>
+    </details>
+  </section>
+
+  <section>
     <h2 id="activity-title">Recent activity</h2>
     <div class="panel"><ul class="activity" id="activity"></ul></div>
   </section>

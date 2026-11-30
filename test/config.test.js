@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { loadConfig, detectLang, DEFAULTS } = require('../lib/config');
+const { loadConfig, saveFollowing, normalizeLogin, detectLang, DEFAULTS, MAX_FOLLOWING } = require('../lib/config');
 
 function makeTempConfig(content) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-cfg-'));
@@ -106,5 +106,48 @@ describe('config', () => {
     assert.equal(detectLang({ LANG: 'fr_CA.UTF-8' }), 'fr');
     assert.equal(detectLang({ LC_ALL: 'en_US.UTF-8', LANG: 'fr_FR.UTF-8' }), 'en');
     assert.equal(detectLang({ LANG: 'de_DE.UTF-8' }), 'en');
+  });
+
+  it('normalizes and validates GitHub usernames in following', () => {
+    assert.equal(normalizeLogin(' @Alice '), 'alice');
+    assert.equal(normalizeLogin('bob-dev'), 'bob-dev');
+    assert.equal(normalizeLogin('bad user'), null);
+    assert.equal(normalizeLogin('-starts-hyphen'), null);
+    assert.equal(normalizeLogin('double--hyphen'), null);
+    assert.equal(normalizeLogin('alice org:evil'), null);
+
+    const tmp = makeTempConfig({ following: ['@Alice', 'bob', 'alice', 'bad user', 'carol-1'] });
+    try {
+      const { config, warnings } = loadConfig({ env: { PRD_CONFIG: tmp.file, LANG: 'en_US.UTF-8' } });
+      assert.deepEqual(config.following, ['alice', 'bob', 'carol-1']);
+      assert.equal(warnings.length, 1);
+      assert.ok(warnings[0].includes('bad user'));
+
+      const envRes = loadConfig({
+        env: { PRD_CONFIG: tmp.file, PRD_FOLLOWING: '@Dave, eve , @dave', LANG: 'en_US.UTF-8' },
+      });
+      assert.deepEqual(envRes.config.following, ['dave', 'eve']);
+      assert.deepEqual(envRes.warnings, []);
+
+      const many = Array.from({ length: MAX_FOLLOWING + 3 }, (_, i) => `user${i}`);
+      const capped = loadConfig({
+        env: { PRD_CONFIG: tmp.file, PRD_FOLLOWING: many.join(','), LANG: 'en_US.UTF-8' },
+      });
+      assert.equal(capped.config.following.length, MAX_FOLLOWING);
+      assert.ok(capped.warnings.some((w) => w.includes(`maximum of ${MAX_FOLLOWING}`)));
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('persists following to config.json while preserving other keys', () => {
+    const tmp = makeTempConfig({ port: 5151, filter: 'org:acme' });
+    try {
+      saveFollowing(tmp.file, ['alice', 'bob']);
+      const saved = JSON.parse(fs.readFileSync(tmp.file, 'utf8'));
+      assert.deepEqual(saved, { port: 5151, filter: 'org:acme', following: ['alice', 'bob'] });
+    } finally {
+      tmp.cleanup();
+    }
   });
 });
