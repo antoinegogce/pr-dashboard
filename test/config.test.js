@@ -150,4 +150,41 @@ describe('config', () => {
       tmp.cleanup();
     }
   });
+
+  it('defaults pollSeconds to 120 and validates opt-in local action settings', () => {
+    assert.equal(DEFAULTS.pollSeconds, 120);
+
+    const tmp = makeTempConfig({
+      ide: 'Cursor',
+      claude: true,
+      reposDirs: ['~/dev', '  ', '~/work'],
+      repoPaths: { 'Acme/Web-App': '~/custom/web', 'not a repo': '/tmp/x' },
+    });
+    try {
+      const { config, warnings } = loadConfig({ env: { PRD_CONFIG: tmp.file, LANG: 'en_US.UTF-8' } });
+      assert.equal(config.ide, 'cursor');
+      assert.equal(config.claude, true);
+      assert.deepEqual(config.reposDirs, ['~/dev', '~/work']);
+      assert.deepEqual(config.repoPaths, { 'acme/web-app': '~/custom/web' });
+      assert.equal(warnings.length, 2);
+      assert.ok(warnings.some((w) => w.includes('reposDirs')));
+      assert.ok(warnings.some((w) => w.includes('not a repo')));
+
+      const envOverride = loadConfig({
+        env: {
+          PRD_CONFIG: tmp.file,
+          PRD_IDE: 'not-allowed-ide',
+          PRD_CLAUDE: 'false',
+          PRD_REPOS_DIRS: `~/a${path.delimiter}~/b`,
+          LANG: 'en_US.UTF-8',
+        },
+      });
+      assert.equal(envOverride.config.ide, null); // invalid IDE falls back safely to disabled
+      assert.equal(envOverride.config.claude, false);
+      assert.deepEqual(envOverride.config.reposDirs, ['~/a', '~/b']);
+      assert.ok(envOverride.warnings.some((w) => w.includes('Unsupported "ide"')));
+    } finally {
+      tmp.cleanup();
+    }
+  });
 });

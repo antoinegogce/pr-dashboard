@@ -142,6 +142,7 @@ describe('normalize and needsReReview', () => {
       url: 'https://example.com/acme/web-app/pull/10',
       number: 10,
       title: 'Improve caching',
+      headRefName: 'feat/caching',
       isDraft: false,
       createdAt: '2026-01-01T10:00:00Z',
       updatedAt: '2026-01-02T10:00:00Z',
@@ -163,6 +164,7 @@ describe('normalize and needsReReview', () => {
 
     const p = normalize(node, 'bob');
     assert.equal(p.repo, 'acme/web-app');
+    assert.equal(p.branch, 'feat/caching');
     assert.equal(p.author, 'alice');
     assert.equal(p.isBot, false);
     assert.equal(p.requestedAt, '2026-01-01T11:00:00Z');
@@ -174,12 +176,15 @@ describe('normalize and needsReReview', () => {
 });
 
 describe('gh typed errors', () => {
-  it('classifies gh-missing, gh-auth, and gh-failed errors', () => {
+  it('classifies gh-missing, gh-auth, gh-rate-limit, and gh-failed errors', () => {
     const missing = classifyGhError(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }));
     assert.equal(missing.code, 'gh-missing');
 
     const auth = classifyGhError(new Error('exit 1'), 'To get started with GitHub CLI, please run: gh auth login');
     assert.equal(auth.code, 'gh-auth');
+
+    const rate = classifyGhError(new Error('exit 1'), 'gh: API rate limit already exceeded for user ID 123 (HTTP 403)');
+    assert.equal(rate.code, 'gh-rate-limit');
 
     const failed = classifyGhError(new Error('exit 1'), 'HTTP 502: Bad Gateway');
     assert.equal(failed.code, 'gh-failed');

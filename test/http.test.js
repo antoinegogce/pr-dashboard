@@ -66,6 +66,14 @@ describe('HTTP server hardening', () => {
         if (action === 'remove') followed = followed.filter((u) => u !== cleaned);
         return { following: [...followed] };
       },
+      runAction: async ({ action, prUrl }) => {
+        if (prUrl !== 'https://example.com/acme/web-app/pull/1') {
+          const err = new Error('PR not found');
+          err.statusCode = 404;
+          throw err;
+        }
+        return { ok: true, action };
+      },
       logger: { error() {} },
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -220,6 +228,36 @@ describe('HTTP server hardening', () => {
     });
     assert.equal(removed.status, 200);
     assert.deepEqual(JSON.parse(removed.body).following, []);
+  });
+
+  it('protects POST /api/action against CSRF and returns 404 / 200 appropriately', async () => {
+    const foreign = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/action',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'open-ide', prUrl: 'https://example.com/acme/web-app/pull/1' }),
+    });
+    assert.equal(foreign.status, 403);
+
+    const unknownPr = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/action',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'open-ide', prUrl: 'https://example.com/acme/web-app/pull/999' }),
+    });
+    assert.equal(unknownPr.status, 404);
+
+    const ok = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/action',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'open-ide', prUrl: 'https://example.com/acme/web-app/pull/1' }),
+    });
+    assert.equal(ok.status, 200);
+    assert.deepEqual(JSON.parse(ok.body), { ok: true, action: 'open-ide' });
   });
 
   it('returns 404 for non-whitelisted paths and traversal attempts', async () => {

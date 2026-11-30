@@ -135,4 +135,87 @@ describe('dashboard following management', () => {
     assert.equal(dash.getState().followingPrs.length, 1);
     assert.equal(dash.getState().followingPrs[0].author, 'alice');
   });
+
+  it('backs off polling on gh-rate-limit, throttles on low quota, and resets on healthy poll', async () => {
+    let mode = 'rate-limit';
+    const fetchDashboardData = async () => {
+      if (mode === 'rate-limit') {
+        const err = new Error('API rate limit exceeded');
+        err.code = 'gh-rate-limit';
+        throw err;
+      }
+      return {
+        viewer: { login: 'alex', avatarUrl: null },
+        rateLimit: { cost: 4, remaining: mode === 'low' ? 120 : 4800 },
+        mine: [],
+        review: [],
+        reReview: [],
+        followingPrs: [],
+      };
+    };
+
+    const dash = createDashboard(
+      { port: 4747, pollSeconds: 120, staleDays: 3, notify: false, filter: '', lang: 'en', following: [] },
+      { fetchDashboardData, logger: { log() {}, error() {} } },
+    );
+
+    await dash.poll();
+    assert.equal(dash.getState().pollSeconds, 240); // 120 * 2
+    await dash.poll();
+    assert.equal(dash.getState().pollSeconds, 480); // 120 * 4
+
+    mode = 'low';
+    await dash.poll();
+    assert.equal(dash.getState().pollSeconds, 300); // max(120 * 2, 300) when remaining < 200
+
+    mode = 'ok';
+    await dash.poll();
+    assert.equal(dash.getState().pollSeconds, 120); // back to normal
+  });
+
+  it('validates PR membership in runAction and exposes capabilities without local paths', async () => {
+    const pr = makePr('alice', 42);
+    const launched = [];
+    const dash = createDashboard(
+      { port: 4747, pollSeconds: 120, staleDays: 3, notify: false, filter: '', lang: 'en', following: [], ide: 'cursor', claude: true },
+      {
+        fetchDashboardData: async () => ({
+          viewer: { login: 'alex', avatarUrl: null },
+          rateLimit: { cost: 1, remaining: 4999 },
+          mine: [],
+          review: [pr],
+          reReview: [],
+          followingPrs: [],
+        }),
+        resolver: {
+          resolve: (r) => (r === 'acme/web-app' ? '/fake/local/web-app' : null),
+          listAvailable: (repos) => repos.filter((r) => r === 'acme/web-app'),
+        },
+        launchAction: (args) => {
+          launched.push(args);
+          return { ok: true, action: args.action };
+        },
+        logger: { log() {}, error() {} },
+      },
+    );
+
+    await dash.poll();
+    assert.deepEqual(dash.getState().capabilities, {
+      ide: 'cursor',
+      ideLabel: 'Cursor',
+      claude: true,
+      localRepos: ['acme/web-app'],
+    });
+    assert.ok(!JSON.stringify(dash.getState()).includes('/fake/local/web-app'));
+
+    await assert.rejects(
+      () => dash.runAction({ action: 'open-ide', prUrl: 'https://example.com/acme/web-app/pull/999' }),
+      (err) => err.statusCode === 404,
+    );
+
+    const res = await dash.runAction({ action: 'open-ide', prUrl: pr.url });
+    assert.deepEqual(res, { ok: true, action: 'open-ide' });
+    assert.equal(launched.length, 1);
+    assert.equal(launched[0].pr.url, pr.url);
+  });
 });

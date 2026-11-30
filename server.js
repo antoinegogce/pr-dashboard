@@ -96,6 +96,7 @@ function startServer(config, { demo = false, configFile = null } = {}) {
     getState: dashboard.getState,
     refresh: dashboard.poll,
     updateFollowing: dashboard.updateFollowing,
+    runAction: dashboard.runAction,
   });
 
   const shutdown = () => {

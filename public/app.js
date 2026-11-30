@@ -39,6 +39,12 @@ const UI = {
     activityEmpty: 'Nothing yet. Changes will appear here (and as desktop notifications).',
     copyLinkTitle: 'Copy PR link',
     copied: 'Copied',
+    openInIde: (name) => `Open repository in ${name}`,
+    claudeReview: 'Review',
+    claudeReviewTitle: 'Open Claude Code to review this PR',
+    claudeFix: 'Fix',
+    claudeFixTitle: 'Open Claude Code to fix this PR',
+    actionLaunched: 'Launched',
     columns: {
       ready: 'Ready to merge',
       fix: 'Needs attention',
@@ -111,6 +117,12 @@ const UI = {
     activityEmpty: 'Rien pour l’instant. Les changements apparaîtront ici (et en notification).',
     copyLinkTitle: 'Copier le lien de la PR',
     copied: 'Copié',
+    openInIde: (name) => `Ouvrir le dépôt dans ${name}`,
+    claudeReview: 'Review',
+    claudeReviewTitle: 'Lancer Claude Code pour reviewer cette PR',
+    claudeFix: 'Fix',
+    claudeFixTitle: 'Lancer Claude Code pour corriger cette PR',
+    actionLaunched: 'Lancé',
     columns: {
       ready: 'Prêtes à merger',
       fix: 'À traiter',
@@ -289,6 +301,14 @@ const checkIcon = () => svgIcon([
   ['path', { d: 'M3.2 8.5 6.5 11.8 12.8 4.6' }],
 ]);
 
+const ideIcon = () => svgIcon([
+  ['path', { d: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3.5 7 12.5' }],
+]);
+
+const sparkleIcon = () => svgIcon([
+  ['path', { d: 'M8 2.2 9.4 6.6 13.8 8 9.4 9.4 8 13.8 6.6 9.4 2.2 8 6.6 6.6Z' }],
+]);
+
 const themeIcons = {
   auto: () => svgIcon([
     ['circle', { cx: '8', cy: '8', r: '5.5' }],
@@ -377,11 +397,90 @@ function reviewBadge(d, t) {
 const card = (p, fresh, accent, ...kids) =>
   h('div', { class: `card accent-${accent}${fresh.has(p.url) ? ' fresh' : ''}` }, ...kids);
 
-function myCard(p, fresh, accent, staleDays, t) {
+function actionButton({ action, prUrl, iconFn, label, title }, t) {
+  const btn = h(
+    'button',
+    {
+      type: 'button',
+      class: `action-btn${label ? ' labeled' : ''}`,
+      title,
+      'aria-label': title,
+    },
+    iconFn(),
+    label || null,
+  );
+  let resetTimer = null;
+  btn.addEventListener('click', async () => {
+    btn.disabled = true;
+    try {
+      const res = await fetch('/api/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action, prUrl }),
+      });
+      const payload = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+
+      btn.replaceChildren(checkIcon(), label || null);
+      btn.title = t.actionLaunched;
+      btn.classList.add('done');
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        btn.replaceChildren(iconFn(), label || null);
+        btn.title = title;
+        btn.classList.remove('done');
+      }, 1500);
+    } catch (e) {
+      const err = document.getElementById('error');
+      err.hidden = false;
+      err.textContent = e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  return btn;
+}
+
+function cardHeader(p, t, caps, { allowCopy = false, claudeAction = null } = {}) {
+  const buttons = [];
+  const hasLocal = caps.localRepos.has(p.repo);
+  if (caps.ide && hasLocal) {
+    buttons.push(actionButton({
+      action: 'open-ide',
+      prUrl: p.url,
+      iconFn: ideIcon,
+      label: null,
+      title: t.openInIde(caps.ideLabel || caps.ide),
+    }, t));
+  }
+  if (caps.claude && claudeAction === 'claude-review') {
+    buttons.push(actionButton({
+      action: 'claude-review',
+      prUrl: p.url,
+      iconFn: sparkleIcon,
+      label: t.claudeReview,
+      title: t.claudeReviewTitle,
+    }, t));
+  } else if (caps.claude && claudeAction === 'claude-fix' && hasLocal) {
+    buttons.push(actionButton({
+      action: 'claude-fix',
+      prUrl: p.url,
+      iconFn: sparkleIcon,
+      label: t.claudeFix,
+      title: t.claudeFixTitle,
+    }, t));
+  }
+  if (allowCopy) buttons.push(slackCopyButton(p, t));
+  if (!buttons.length) return repoLine(p);
+  return h('div', { class: 'repo-row' }, repoLine(p), h('div', { class: 'card-actions' }, ...buttons));
+}
+
+function myCard(p, fresh, accent, staleDays, t, caps) {
   const idle = days(p.updatedAt);
-  const header = p.category === 'waiting'
-    ? h('div', { class: 'repo-row' }, repoLine(p), slackCopyButton(p, t))
-    : repoLine(p);
+  const header = cardHeader(p, t, caps, {
+    allowCopy: p.category === 'waiting',
+    claudeAction: p.category === 'fix' ? 'claude-fix' : null,
+  });
   return card(p, fresh, accent,
     h('div', { class: 'body' },
       header,
@@ -400,13 +499,13 @@ function myCard(p, fresh, accent, staleDays, t) {
   );
 }
 
-function reviewCard(p, fresh, staleDays, t) {
+function reviewCard(p, fresh, staleDays, t, caps) {
   const since = p.requestedAt || p.createdAt;
   const waited = days(since);
   return card(p, fresh, p.isBot ? 'gray' : 'blue',
     avatarEl(p.author, p.authorAvatar),
     h('div', { class: 'body' },
-      repoLine(p),
+      cardHeader(p, t, caps, { claudeAction: p.isBot ? null : 'claude-review' }),
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.requestedBy(p.author, ago(since, t))),
       h('div', { class: 'badges' },
@@ -419,12 +518,12 @@ function reviewCard(p, fresh, staleDays, t) {
   );
 }
 
-function reReviewCard(p, fresh, t) {
+function reReviewCard(p, fresh, t, caps) {
   const [cls, label] = t.myReview[p.myReview?.state] || t.myReview.fallback;
   return card(p, fresh, 'amber',
     avatarEl(p.author, p.authorAvatar),
     h('div', { class: 'body' },
-      repoLine(p),
+      cardHeader(p, t, caps, { claudeAction: p.isBot ? null : 'claude-review' }),
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.newCommits(p.author, ago(p.headAt || p.updatedAt, t))),
       h('div', { class: 'badges' },
@@ -443,11 +542,11 @@ function followingAccent(p) {
   return 'amber';
 }
 
-function followingCard(p, fresh, t) {
+function followingCard(p, fresh, t, caps) {
   return card(p, fresh, followingAccent(p),
     avatarEl(p.author, p.authorAvatar),
     h('div', { class: 'body' },
-      repoLine(p),
+      cardHeader(p, t, caps),
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.followingBy(p.author, ago(p.updatedAt, t))),
       h('div', { class: 'badges' },
@@ -640,6 +739,12 @@ function render(s) {
   const filteredEvents = (s.events || []).filter(matchRepo);
   const fresh = new Set((s.events || []).filter((e) => Date.now() - new Date(e.at) < FRESH_MS).map((e) => e.url));
   const staleDays = s.staleDays ?? 3;
+  const caps = {
+    ide: s.capabilities?.ide || null,
+    ideLabel: s.capabilities?.ideLabel || null,
+    claude: Boolean(s.capabilities?.claude),
+    localRepos: new Set(s.capabilities?.localRepos || []),
+  };
 
   // Review requests: humans first (oldest waiting first), bots folded separately
   const review = allReview.filter(matchRepo).sort((a, b) => new Date(a.requestedAt || a.createdAt) - new Date(b.requestedAt || b.createdAt));
@@ -647,18 +752,18 @@ function render(s) {
   const bots = review.filter((p) => p.isBot);
   document.getElementById('review-title').textContent = t.reviewTitle(humans.length);
   document.getElementById('review').replaceChildren(
-    ...(humans.length ? humans.map((p) => reviewCard(p, fresh, staleDays, t)) : emptyMsg(t.reviewEmpty)),
+    ...(humans.length ? humans.map((p) => reviewCard(p, fresh, staleDays, t, caps)) : emptyMsg(t.reviewEmpty)),
   );
   document.getElementById('bots-wrap').hidden = !bots.length;
   document.getElementById('bots-title').textContent = t.botsTitle(bots.length);
-  document.getElementById('bots').replaceChildren(...bots.map((p) => reviewCard(p, fresh, staleDays, t)));
+  document.getElementById('bots').replaceChildren(...bots.map((p) => reviewCard(p, fresh, staleDays, t, caps)));
 
   // Re-reviews: PRs where you requested changes first, then newest commits
   const rank = (p) => (p.myReview?.state === 'CHANGES_REQUESTED' ? 0 : 1);
   const reReview = allReReview.filter(matchRepo).sort((a, b) => rank(a) - rank(b) || byDate('headAt', -1)(a, b));
   document.getElementById('rereview-title').textContent = t.rereviewTitle(reReview.length);
   document.getElementById('rereview').replaceChildren(
-    ...(reReview.length ? reReview.map((p) => reReviewCard(p, fresh, t)) : emptyMsg(t.rereviewEmpty)),
+    ...(reReview.length ? reReview.map((p) => reReviewCard(p, fresh, t, caps)) : emptyMsg(t.rereviewEmpty)),
   );
 
   // My PRs: four columns, most recently updated first
@@ -668,7 +773,7 @@ function render(s) {
     const items = mine.filter((p) => p.category === c.id);
     return h('div', { class: 'col' },
       h('h3', null, h('span', { class: `dot ${c.cls}` }), t.columns[c.id], h('span', { class: 'count' }, items.length)),
-      items.length ? items.map((p) => myCard(p, fresh, c.accent, staleDays, t)) : h('div', { class: 'empty' }, '—'),
+      items.length ? items.map((p) => myCard(p, fresh, c.accent, staleDays, t, caps)) : h('div', { class: 'empty' }, '—'),
     );
   }));
 
@@ -720,7 +825,7 @@ function render(s) {
     ? t.followingEmptyUsers
     : (selectedFollowUser ? t.followingEmptyUser(selectedFollowUser) : t.followingEmptyPrs);
   document.getElementById('following').replaceChildren(
-    ...(visibleFollowingPrs.length ? visibleFollowingPrs.map((p) => followingCard(p, fresh, t)) : emptyMsg(followingEmpty)),
+    ...(visibleFollowingPrs.length ? visibleFollowingPrs.map((p) => followingCard(p, fresh, t, caps)) : emptyMsg(followingEmpty)),
   );
 
   document.getElementById('activity').replaceChildren(

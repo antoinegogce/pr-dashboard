@@ -121,16 +121,18 @@ h2, .section-summary {
   background: var(--bg); border: 1px solid var(--border); color: var(--muted);
   font-size: 12px; font-weight: 600; text-transform: uppercase;
 }
-.repo-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 1px; }
+.repo-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 1px; }
 .card .repo { font-size: 12px; font-weight: 700; letter-spacing: .01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .repo .num, .activity .num { font-weight: 400; color: var(--muted); }
-.copy-btn {
-  flex: none; display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 22px; padding: 0; border-radius: 6px;
+.card-actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.copy-btn, .action-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  height: 22px; min-width: 24px; padding: 0; border-radius: 6px; font-size: 11px; line-height: 1;
   border: 1px solid var(--border); background: var(--bg); color: var(--muted);
 }
-.copy-btn:hover { color: var(--text); border-color: var(--muted); }
-.copy-btn.copied { color: var(--green); border-color: var(--green); }
+.action-btn.labeled { padding: 0 6px; }
+.copy-btn:hover, .action-btn:hover { color: var(--text); border-color: var(--muted); }
+.copy-btn.copied, .action-btn.done { color: var(--green); border-color: var(--green); }
 .sr-only { position: fixed; left: -9999px; top: 0; opacity: 0; pointer-events: none; }
 .card .title { display: block; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
 .card .title:hover { color: var(--blue); }

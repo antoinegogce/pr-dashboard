@@ -23,7 +23,7 @@ Instructions for AI coding agents setting up, running, or modifying **PR Dashboa
 5. **Optional follow-ups to offer the user**:
    - Auto-start on login: `node server.js autostart install`
    - Test desktop notifications: `node server.js test-notify`
-   - Optional configuration in `~/.pr-dashboard/config.json` (`filter`, `following`, `port`, `pollSeconds`, `staleDays`, `lang`)
+   - Optional configuration in `~/.pr-dashboard/config.json` (`filter`, `following`, `port`, `pollSeconds`, `staleDays`, `lang`, plus opt-in local actions `ide`, `claude`, `reposDirs`, `repoPaths`)
 6. Tell the user to open **http://localhost:4747/** (or their configured port).
 
 ## Contributing & code conventions
@@ -35,4 +35,5 @@ Instructions for AI coding agents setting up, running, or modifying **PR Dashboa
   - Keep `127.0.0.1` binding, `Host` validation, static file allowlist, and `Origin` / `Sec-Fetch-Site` checks on mutating `POST` routes (`lib/http.js`).
   - Keep strict CSP (`default-src 'none'`): no inline `<script>`, `<style>`, `style="..."`, `on*=`, or `innerHTML` with untrusted data in `public/`.
   - Validate external URLs to `http:` / `https:` only and validate GitHub usernames strictly before embedding them in search queries.
+  - Keep local actions (`lib/actions.js`, `POST /api/action`) strictly opt-in, IDE names allowlisted, local paths hidden from `/api/state`, prompts free of untrusted PR titles and shell interpolation, and Claude sessions strictly interactive (never `--dangerously-skip-permissions`).
 - **Demo & test data**: never commit real usernames, organizations, PR titles, or local paths — use generic placeholders (`acme/*`, `alice`, `bob`, `carol`, `dependabot`, `example.com`) and keep `lib/demo.js` isolated from the user's `~/.pr-dashboard/config.json`.
