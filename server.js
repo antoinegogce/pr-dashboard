@@ -43,26 +43,44 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+const MAX_HEALTH_BYTES = 4096;
+
 function checkHealth(port, timeoutMs = 2000) {
   return new Promise((resolve) => {
+    let settled = false;
+    const finish = (val) => {
+      if (!settled) {
+        settled = true;
+        resolve(val);
+      }
+    };
     const req = http.get(
       { host: '127.0.0.1', port, path: '/api/health', timeout: timeoutMs },
       (res) => {
-        let raw = '';
-        res.on('data', (chunk) => { raw += chunk; });
+        const chunks = [];
+        let total = 0;
+        res.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > MAX_HEALTH_BYTES) {
+            req.destroy();
+            return finish({ running: true, isSelf: false });
+          }
+          chunks.push(chunk);
+        });
         res.on('end', () => {
-          if (res.statusCode !== 200) return resolve({ running: true, isSelf: false });
+          if (settled) return;
+          if (res.statusCode !== 200) return finish({ running: true, isSelf: false });
           try {
-            const data = JSON.parse(raw);
-            resolve({ running: true, isSelf: data?.app === APP_ID, data });
+            const data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+            finish({ running: true, isSelf: data?.app === APP_ID, data });
           } catch {
-            resolve({ running: true, isSelf: false });
+            finish({ running: true, isSelf: false });
           }
         });
       },
     );
-    req.on('timeout', () => { req.destroy(); resolve({ running: false }); });
-    req.on('error', () => resolve({ running: false }));
+    req.on('timeout', () => { req.destroy(); finish({ running: false }); });
+    req.on('error', () => finish({ running: false }));
   });
 }
 
@@ -123,13 +141,13 @@ async function cmdBackground(config, flags) {
 
   const dataDir = process.env.PRD_HOME || DATA_DIR;
   const logFile = process.env.PRD_HOME ? path.join(dataDir, 'dashboard.log') : LOG_FILE;
-  fs.mkdirSync(dataDir, { recursive: true });
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 
   const childArgs = [__filename, 'start'];
   if (flags.port) childArgs.push('--port', String(flags.port));
   if (flags.lang) childArgs.push('--lang', String(flags.lang));
 
-  const out = fs.openSync(logFile, 'w');
+  const out = fs.openSync(logFile, 'w', 0o600);
   const child = spawn(process.execPath, childArgs, {
     cwd: __dirname,
     detached: true,

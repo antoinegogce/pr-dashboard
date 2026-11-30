@@ -65,6 +65,21 @@ describe('notificationCommands', () => {
     assert.equal(cmds[0].cmd, 'notify-send');
     assert.deepEqual(cmds[0].args, ['-a', 'PR Dashboard', '--', sampleItems[0].title, sampleItems[0].body]);
   });
+
+  it('strips non-http(s) URLs and escapes leading -/[ for terminal-notifier', () => {
+    const hostile = [{
+      url: 'file:///C:/Windows/System32/calc.exe',
+      title: '[WIP] Check failed',
+      body: '-dash prefix',
+    }];
+
+    const winCmds = notificationCommands('win32', hostile);
+    assert.equal(JSON.parse(winCmds[0].env.PRD_TOASTS)[0].url, '');
+
+    const macCmds = notificationCommands('darwin', hostile, { hasTerminalNotifier: true });
+    assert.deepEqual(macCmds[0].args, ['-title', '\\[WIP] Check failed', '-message', '\\-dash prefix']);
+    assert.ok(!macCmds[0].args.includes('-open'));
+  });
 });
 
 describe('buildNotificationItems', () => {

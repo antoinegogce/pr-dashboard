@@ -112,6 +112,26 @@ describe('failedChecks', () => {
       { name: 'real-failure', url: 'https://example.com/run/3' },
     ]);
   });
+
+  it('drops non-http(s) URLs from check runs and status contexts', () => {
+    const rollup = {
+      state: 'FAILURE',
+      contexts: {
+        nodes: [
+          { __typename: 'CheckRun', name: 'bad-proto', conclusion: 'FAILURE', detailsUrl: 'file:///etc/passwd' },
+          { __typename: 'StatusContext', context: 'bad-msdt', state: 'FAILURE', targetUrl: 'ms-msdt:/id' },
+          { __typename: 'CheckRun', name: 'bad-js', conclusion: 'FAILURE', detailsUrl: 'javascript:alert(1)' },
+          { __typename: 'CheckRun', name: 'good-http', conclusion: 'FAILURE', detailsUrl: 'http://ci.example.com/job/1' },
+        ],
+      },
+    };
+    assert.deepEqual(failedChecks(rollup), [
+      { name: 'bad-proto', url: null },
+      { name: 'bad-msdt', url: null },
+      { name: 'bad-js', url: null },
+      { name: 'good-http', url: 'http://ci.example.com/job/1' },
+    ]);
+  });
 });
 
 describe('normalize and needsReReview', () => {

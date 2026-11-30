@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const { createServer, CSP, APP_ID } = require('../lib/http');
+const { checkHealth } = require('../server');
 
 function request({ port, method = 'GET', reqPath = '/', headers = {} }) {
   return new Promise((resolve, reject) => {
@@ -58,6 +59,7 @@ describe('HTTP server hardening', () => {
       assert.equal(res.headers['x-content-type-options'], 'nosniff');
       assert.equal(res.headers['referrer-policy'], 'no-referrer');
       assert.equal(res.headers['x-frame-options'], 'DENY');
+      assert.equal(res.headers['cross-origin-resource-policy'], 'same-origin');
     }
   });
 
@@ -79,9 +81,12 @@ describe('HTTP server hardening', () => {
     });
   });
 
-  it('rejects requests with a non-localhost Host header (DNS rebinding)', async () => {
-    const res = await request({ port, reqPath: '/api/state', headers: { Host: `evil.example:${port}` } });
-    assert.equal(res.status, 403);
+  it('rejects requests with a non-localhost Host header and accepts uppercase LOCALHOST', async () => {
+    const bad = await request({ port, reqPath: '/api/state', headers: { Host: `evil.example:${port}` } });
+    assert.equal(bad.status, 403);
+
+    const upper = await request({ port, reqPath: '/api/health', headers: { Host: `LOCALHOST:${port}` } });
+    assert.equal(upper.status, 200);
   });
 
   it('rejects POST /api/refresh with a foreign Origin or cross-site Sec-Fetch-Site', async () => {
@@ -119,6 +124,25 @@ describe('HTTP server hardening', () => {
     for (const reqPath of ['/does-not-exist', '/server.js', '/../package.json', '/%2e%2e/package.json']) {
       const res = await request({ port, reqPath });
       assert.equal(res.status, 404, reqPath);
+    }
+  });
+
+  it('bounds /api/health response size in checkHealth', async () => {
+    const ok = await checkHealth(port);
+    assert.equal(ok.running, true);
+    assert.equal(ok.isSelf, true);
+
+    const noisy = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('x'.repeat(20_000));
+    });
+    await new Promise((resolve) => noisy.listen(0, '127.0.0.1', resolve));
+    try {
+      const res = await checkHealth(noisy.address().port);
+      assert.equal(res.running, true);
+      assert.equal(res.isSelf, false);
+    } finally {
+      await new Promise((resolve) => noisy.close(resolve));
     }
   });
 });
