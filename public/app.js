@@ -9,6 +9,8 @@ const UI = {
     updatedAt: (time, secs) => `Updated at ${time} · every ${secs}s`,
     fetchError: (err) => `Error during last update:\n${err}`,
     unreachable: (msg) => `Cannot reach local server (${msg}). Is it running?`,
+    filterLabel: 'Filter by repository',
+    allRepos: 'All repos',
     reviewTitle: (n) => `Waiting for your review (${n})`,
     reviewEmpty: 'Nobody is waiting on you 🎉',
     botsTitle: (n) => `Bots (${n})`,
@@ -17,6 +19,9 @@ const UI = {
     mineTitle: (n) => `My PRs (${n})`,
     activityTitle: 'Recent activity',
     activityEmpty: 'Nothing yet. Changes will appear here (and as desktop notifications).',
+    copySlack: 'Copy for Slack',
+    copySlackTitle: 'Copy PR link formatted for Slack',
+    copied: 'Copied ✓',
     columns: {
       ready: 'Ready to merge',
       fix: 'Needs attention',
@@ -59,6 +64,8 @@ const UI = {
     updatedAt: (time, secs) => `Mis à jour à ${time} · toutes les ${secs} s`,
     fetchError: (err) => `Erreur lors de la dernière mise à jour :\n${err}`,
     unreachable: (msg) => `Impossible de joindre le serveur local (${msg}). Il est lancé ?`,
+    filterLabel: 'Filtrer par dépôt',
+    allRepos: 'Tous les repos',
     reviewTitle: (n) => `On m'attend en review (${n})`,
     reviewEmpty: 'Personne ne t’attend 🎉',
     botsTitle: (n) => `Bots (${n})`,
@@ -67,6 +74,9 @@ const UI = {
     mineTitle: (n) => `Mes PR (${n})`,
     activityTitle: 'Activité récente',
     activityEmpty: 'Rien pour l’instant. Les changements apparaîtront ici (et en notification).',
+    copySlack: 'Copier pour Slack',
+    copySlackTitle: 'Copier un lien prêt pour Slack',
+    copied: 'Copié ✓',
     columns: {
       ready: 'Prêtes à merger',
       fix: 'À traiter',
@@ -124,6 +134,8 @@ const EVENT_CLASS = {
 
 const FRESH_MS = 15 * 60 * 1000;
 let currentLang = /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
+let selectedRepo = null;
+let lastState = null;
 
 const ui = (lang) => UI[lang] || UI.en;
 
@@ -161,6 +173,50 @@ const hhmm = (iso, t) => new Date(iso).toLocaleTimeString(t.locale, { hour: '2-d
 const short = (repo) => repo.split('/').pop();
 const repoLine = (p) => h('div', { class: 'repo', title: p.repo }, short(p.repo), h('span', { class: 'num' }, ` #${p.number}`));
 
+function formatSlackLink(p) {
+  const url = safeUrl(p.url) || '';
+  const base = `${short(p.repo)}#${p.number} — ${p.title}`;
+  return url ? `${base} (${url})` : base;
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Fall back to execCommand when Clipboard API is unavailable or blocked
+    }
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.className = 'sr-only';
+  ta.setAttribute('readonly', '');
+  document.body.append(ta);
+  ta.select();
+  const ok = document.execCommand('copy');
+  ta.remove();
+  if (!ok) throw new Error('Copy failed');
+}
+
+function slackCopyButton(p, t) {
+  const btn = h('button', { type: 'button', class: 'copy-btn', title: t.copySlackTitle }, t.copySlack);
+  btn.addEventListener('click', async () => {
+    try {
+      await copyText(formatSlackLink(p));
+      btn.textContent = t.copied;
+      btn.classList.add('copied');
+      setTimeout(() => {
+        btn.textContent = t.copySlack;
+        btn.classList.remove('copied');
+      }, 1500);
+    } catch {
+      // Ignore clipboard failures (e.g. unfocused tab)
+    }
+  });
+  return btn;
+}
+
 function avatarEl(author, avatarUrl) {
   const src = safeUrl(avatarUrl);
   if (src) return h('img', { src, alt: '' });
@@ -194,9 +250,12 @@ const card = (p, fresh, accent, ...kids) =>
 
 function myCard(p, fresh, accent, staleDays, t) {
   const idle = days(p.updatedAt);
+  const header = p.category === 'waiting'
+    ? h('div', { class: 'repo-row' }, repoLine(p), slackCopyButton(p, t))
+    : repoLine(p);
   return card(p, fresh, accent,
     h('div', { class: 'body' },
-      repoLine(p),
+      header,
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.updated(ago(p.updatedAt, t))),
       h('div', { class: 'badges' },
@@ -248,10 +307,81 @@ function reReviewCard(p, fresh, t) {
   );
 }
 
+function pickFavicon({ error, mine, review, reReview }) {
+  if (error || mine.some((p) => p.category === 'fix')) return '/favicon-alert.svg';
+  if (review.some((p) => !p.isBot) || reReview.some((p) => !p.isBot)) return '/favicon-review.svg';
+  if (mine.some((p) => p.category === 'ready')) return '/favicon-ready.svg';
+  return '/favicon.svg';
+}
+
+function updateFavicon(href) {
+  const el = document.getElementById('favicon');
+  if (el && el.getAttribute('href') !== href) el.setAttribute('href', href);
+}
+
+function collectRepos(s) {
+  const counts = new Map();
+  for (const list of [s.mine, s.review, s.reReview || []]) {
+    for (const p of list) {
+      if (p.repo) counts.set(p.repo, (counts.get(p.repo) || 0) + 1);
+    }
+  }
+  for (const e of s.events || []) {
+    if (e.repo && !counts.has(e.repo)) counts.set(e.repo, 0);
+  }
+  return [...counts.entries()].sort((a, b) => short(a[0]).localeCompare(short(b[0])) || a[0].localeCompare(b[0]));
+}
+
+function renderRepoFilter(s, t) {
+  const nav = document.getElementById('repo-filter');
+  nav.setAttribute('aria-label', t.filterLabel);
+  const repos = collectRepos(s);
+  if (selectedRepo && !repos.some(([r]) => r === selectedRepo)) selectedRepo = null;
+  if (repos.length < 2) {
+    nav.hidden = true;
+    nav.replaceChildren();
+    return;
+  }
+
+  const shortCounts = new Map();
+  for (const [r] of repos) {
+    const name = short(r);
+    shortCounts.set(name, (shortCounts.get(name) || 0) + 1);
+  }
+
+  const totalPrs = s.mine.length + s.review.length + (s.reReview || []).length;
+  const makeChip = (repo, label, count) => {
+    const active = selectedRepo === repo;
+    const btn = h(
+      'button',
+      {
+        type: 'button',
+        class: `chip${active ? ' active' : ''}`,
+        'aria-pressed': String(active),
+        title: repo || t.allRepos,
+      },
+      label,
+      count > 0 && h('span', { class: 'count' }, count),
+    );
+    btn.addEventListener('click', () => {
+      selectedRepo = active && repo !== null ? null : repo;
+      if (lastState) render(lastState);
+    });
+    return btn;
+  };
+
+  nav.hidden = false;
+  nav.replaceChildren(
+    makeChip(null, t.allRepos, totalPrs),
+    ...repos.map(([r, count]) => makeChip(r, shortCounts.get(short(r)) > 1 ? r : short(r), count)),
+  );
+}
+
 const byDate = (key, dir = 1) => (a, b) => dir * (new Date(a[key]) - new Date(b[key]));
 const emptyMsg = (text) => [h('div', { class: 'empty' }, text)];
 
 function render(s) {
+  lastState = s;
   const lang = s.lang || currentLang;
   currentLang = lang;
   const t = ui(lang);
@@ -280,11 +410,25 @@ function render(s) {
     ? t.updatedAt(hhmm(s.updatedAt, t), s.pollSeconds)
     : t.loading;
 
-  const fresh = new Set(s.events.filter((e) => Date.now() - new Date(e.at) < FRESH_MS).map((e) => e.url));
+  // Global tab title and favicon always reflect all repos (independent of quick filter).
+  const allReview = s.review || [];
+  const allReReview = s.reReview || [];
+  const allMine = s.mine || [];
+  const pending = allReview.filter((p) => !p.isBot).length
+    + allReReview.filter((p) => !p.isBot).length
+    + allMine.filter((p) => p.category === 'fix').length;
+  document.title = pending ? `(${pending}) PR Dashboard` : 'PR Dashboard';
+  updateFavicon(pickFavicon({ error: s.error, mine: allMine, review: allReview, reReview: allReReview }));
+
+  renderRepoFilter(s, t);
+
+  const matchRepo = (item) => !selectedRepo || item.repo === selectedRepo;
+  const filteredEvents = (s.events || []).filter(matchRepo);
+  const fresh = new Set((s.events || []).filter((e) => Date.now() - new Date(e.at) < FRESH_MS).map((e) => e.url));
   const staleDays = s.staleDays ?? 3;
 
   // Review requests: humans first (oldest waiting first), bots folded separately
-  const review = [...s.review].sort((a, b) => new Date(a.requestedAt || a.createdAt) - new Date(b.requestedAt || b.createdAt));
+  const review = allReview.filter(matchRepo).sort((a, b) => new Date(a.requestedAt || a.createdAt) - new Date(b.requestedAt || b.createdAt));
   const humans = review.filter((p) => !p.isBot);
   const bots = review.filter((p) => p.isBot);
   document.getElementById('review-title').textContent = t.reviewTitle(humans.length);
@@ -297,14 +441,14 @@ function render(s) {
 
   // Re-reviews: PRs where you requested changes first, then newest commits
   const rank = (p) => (p.myReview?.state === 'CHANGES_REQUESTED' ? 0 : 1);
-  const reReview = [...(s.reReview || [])].sort((a, b) => rank(a) - rank(b) || byDate('headAt', -1)(a, b));
+  const reReview = allReReview.filter(matchRepo).sort((a, b) => rank(a) - rank(b) || byDate('headAt', -1)(a, b));
   document.getElementById('rereview-title').textContent = t.rereviewTitle(reReview.length);
   document.getElementById('rereview').replaceChildren(
     ...(reReview.length ? reReview.map((p) => reReviewCard(p, fresh, t)) : emptyMsg(t.rereviewEmpty)),
   );
 
   // My PRs: four columns, most recently updated first
-  const mine = [...s.mine].sort(byDate('updatedAt', -1));
+  const mine = allMine.filter(matchRepo).sort(byDate('updatedAt', -1));
   document.getElementById('mine-title').textContent = t.mineTitle(mine.length);
   document.getElementById('mine').replaceChildren(...COLUMNS.map((c) => {
     const items = mine.filter((p) => p.category === c.id);
@@ -315,17 +459,14 @@ function render(s) {
   }));
 
   document.getElementById('activity').replaceChildren(
-    ...(s.events.length
-      ? s.events.map((e) => h('li', null,
+    ...(filteredEvents.length
+      ? filteredEvents.map((e) => h('li', null,
           h('time', { datetime: e.at }, hhmm(e.at, t)),
           h('span', { class: `dot ${EVENT_CLASS[e.kind] || 'neutral'}` }),
           h('span', null, h('strong', null, e.message), ' — ',
             link(null, e.url, h('strong', null, short(e.repo)), h('span', { class: 'num' }, ` #${e.number}`), ` ${e.title}`))))
       : [h('li', { class: 'empty' }, t.activityEmpty)]),
   );
-
-  const pending = humans.length + reReview.filter((p) => !p.isBot).length + mine.filter((p) => p.category === 'fix').length;
-  document.title = pending ? `(${pending}) PR Dashboard` : 'PR Dashboard';
 }
 
 async function load(method = 'GET') {
@@ -339,6 +480,7 @@ async function load(method = 'GET') {
     const err = document.getElementById('error');
     err.hidden = false;
     err.textContent = t.unreachable(e.message);
+    updateFavicon('/favicon-alert.svg');
   }
 }
 
@@ -346,6 +488,13 @@ document.getElementById('refresh').addEventListener('click', async (ev) => {
   ev.target.disabled = true;
   await load('POST');
   ev.target.disabled = false;
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape' && selectedRepo && lastState) {
+    selectedRepo = null;
+    render(lastState);
+  }
 });
 
 load();

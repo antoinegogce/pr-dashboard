@@ -8,7 +8,9 @@ A lightweight, local GitHub pull request and review dashboard powered by the [`g
 
 - **Review queue**: PRs waiting on your review (oldest first, highlighting overdue requests) with bot PRs folded into a separate collapsible section.
 - **Re-reviews**: PRs you already reviewed that received new commits since your last review, prioritizing ones where you requested changes.
-- **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs), and *Drafts*.
+- **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs and includes a one-click **Copy for Slack** button), and *Drafts*.
+- **Quick repository filter**: clickable chips appear automatically when PRs span multiple repositories (press `Esc` to reset).
+- **Status favicon**: dynamically updates the browser tab icon (red = needs attention, blue = review requested, green = ready to merge, gray = all clear) so status stays visible on pinned tabs.
 - **Recent activity & desktop notifications**: tracks status transitions, new review threads, merges, and closures (including by teammates), with native notifications on Windows, macOS, and Linux.
 - **Bilingual (EN / FR)**: automatically follows your system locale, or can be overridden in config.
 - **Zero dependencies**: built purely on Node.js standard library modules and `gh api graphql`.
@@ -128,7 +130,7 @@ node server.js test-notify
 
 ## Troubleshooting
 
-- **Missing PRs from a SAML SSO organization**: GitHub silently omits organizations whose SAML SSO has not been authorized for the **GitHub CLI** OAuth app — no error is returned. Go to GitHub **Settings → Applications → Authorized OAuth Apps → GitHub CLI → Configure SSO** and authorize every organization you want to track (or run `gh auth refresh`).
+- **Missing PRs from a SAML SSO organization**: GitHub silently omits organizations whose SAML SSO has not been authorized for the **GitHub CLI** OAuth app — no error is returned. Run `node server.js doctor` to check the **Visible orgs** line; if an org is missing, go to GitHub **Settings → Applications → Authorized OAuth Apps → GitHub CLI → Configure SSO** and authorize every organization you want to track (or run `gh auth refresh`).
 - **Missing scopes**: run `node server.js doctor`. If `repo` or `read:org` is missing, run `gh auth refresh -s repo,read:org`.
 - **macOS auto-start cannot find `gh`**: re-run `node server.js autostart install` from a terminal where `gh` is in your `PATH` so the LaunchAgent records the right `PATH`.
 - **Logs**: check `~/.pr-dashboard/dashboard.log` when running in background mode.

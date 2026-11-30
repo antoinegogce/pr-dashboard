@@ -30,6 +30,19 @@ main { padding: 20px 24px 40px; max-width: 1600px; margin: 0 auto; }
   border: 1px solid var(--red); color: var(--red); background: var(--panel);
   border-radius: 8px; padding: 10px 14px; margin-bottom: 18px; white-space: pre-wrap; font-size: 13px;
 }
+.repo-filter {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 18px;
+}
+.repo-filter[hidden] { display: none; }
+.chip {
+  font-size: 12px; padding: 3px 10px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+}
+.chip .count { color: var(--muted); margin-left: 4px; }
+.chip.active {
+  border-color: var(--blue); color: var(--blue); background: var(--fresh); font-weight: 600;
+}
+.chip.active .count { color: var(--blue); }
 section { margin-bottom: 28px; }
 h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
 .columns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
@@ -58,8 +71,16 @@ h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: v
   background: var(--bg); border: 1px solid var(--border); color: var(--muted);
   font-size: 12px; font-weight: 600; text-transform: uppercase;
 }
-.card .repo { font-size: 12px; font-weight: 700; letter-spacing: .01em; margin-bottom: 1px; }
+.repo-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 1px; }
+.card .repo { font-size: 12px; font-weight: 700; letter-spacing: .01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card .repo .num, .activity .num { font-weight: 400; color: var(--muted); }
+.copy-btn {
+  flex: none; font-size: 11px; line-height: 16px; padding: 1px 7px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--muted);
+}
+.copy-btn:hover { color: var(--text); border-color: var(--muted); }
+.copy-btn.copied { color: var(--green); border-color: var(--green); }
+.sr-only { position: fixed; left: -9999px; top: 0; opacity: 0; pointer-events: none; }
 .card .title { display: block; font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
 .card .title:hover { color: var(--blue); }
 .card .sub { color: var(--muted); font-size: 12px; margin-top: 1px; }

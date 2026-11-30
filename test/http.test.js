@@ -51,6 +51,10 @@ describe('HTTP server hardening', () => {
       ['/index.html', 'text/html; charset=utf-8'],
       ['/app.js', 'text/javascript; charset=utf-8'],
       ['/app.css', 'text/css; charset=utf-8'],
+      ['/favicon.svg', 'image/svg+xml; charset=utf-8'],
+      ['/favicon-alert.svg', 'image/svg+xml; charset=utf-8'],
+      ['/favicon-review.svg', 'image/svg+xml; charset=utf-8'],
+      ['/favicon-ready.svg', 'image/svg+xml; charset=utf-8'],
     ]) {
       const res = await request({ port, reqPath });
       assert.equal(res.status, 200, reqPath);
