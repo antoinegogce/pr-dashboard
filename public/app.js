@@ -6,7 +6,11 @@ const UI = {
     locale: 'en-US',
     loading: 'Loading…',
     refresh: 'Refresh',
+    refreshTitle: 'Refresh now (R)',
+    themeLabel: { auto: 'Theme: Auto (system)', light: 'Theme: Light', dark: 'Theme: Dark' },
     updatedAt: (time, secs) => `Updated at ${time} · every ${secs}s`,
+    quotaTooltip: (rem, cost) => `GitHub API quota: ${rem} remaining (last query cost: ${cost})`,
+    quotaLow: (rem) => ` · low API quota (${rem})`,
     fetchError: (err) => `Error during last update:\n${err}`,
     unreachable: (msg) => `Cannot reach local server (${msg}). Is it running?`,
     filterLabel: 'Filter by repository',
@@ -25,8 +29,10 @@ const UI = {
     followingAdd: 'Follow',
     followingAdding: 'Adding…',
     followingRemove: (u) => `Unfollow @${u}`,
+    followingFilter: (u) => `Filter by @${u}`,
     followingEmptyUsers: 'Add a @username above to track their open PRs.',
     followingEmptyPrs: 'No open PRs from followed users.',
+    followingEmptyUser: (u) => `No open PRs for @${u}.`,
     followingBy: (author, when) => `by ${author} · updated ${when}`,
     followingInvalid: 'Enter a valid GitHub username (e.g. @alice).',
     activityTitle: 'Recent activity',
@@ -72,7 +78,11 @@ const UI = {
     locale: 'fr-FR',
     loading: 'Chargement…',
     refresh: 'Rafraîchir',
+    refreshTitle: 'Rafraîchir maintenant (R)',
+    themeLabel: { auto: 'Thème : Auto (système)', light: 'Thème : Clair', dark: 'Thème : Sombre' },
     updatedAt: (time, secs) => `Mis à jour à ${time} · toutes les ${secs} s`,
+    quotaTooltip: (rem, cost) => `Quota API GitHub : ${rem} restants (coût de la dernière requête : ${cost})`,
+    quotaLow: (rem) => ` · quota API bas (${rem})`,
     fetchError: (err) => `Erreur lors de la dernière mise à jour :\n${err}`,
     unreachable: (msg) => `Impossible de joindre le serveur local (${msg}). Il est lancé ?`,
     filterLabel: 'Filtrer par dépôt',
@@ -91,8 +101,10 @@ const UI = {
     followingAdd: 'Suivre',
     followingAdding: 'Chargement…',
     followingRemove: (u) => `Ne plus suivre @${u}`,
+    followingFilter: (u) => `Filtrer sur @${u}`,
     followingEmptyUsers: 'Ajoute un compte @utilisateur ci-dessus pour suivre ses PR ouvertes.',
     followingEmptyPrs: 'Aucune PR ouverte chez les personnes suivies.',
+    followingEmptyUser: (u) => `Aucune PR ouverte pour @${u}.`,
     followingBy: (author, when) => `par ${author} · mise à jour ${when}`,
     followingInvalid: 'Saisis un nom d’utilisateur GitHub valide (ex. @alice).',
     activityTitle: 'Activité récente',
@@ -155,12 +167,35 @@ const EVENT_CLASS = {
 };
 
 const FRESH_MS = 15 * 60 * 1000;
+const LOW_QUOTA_THRESHOLD = 200;
 const LOGIN_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/i;
+const THEMES = ['auto', 'light', 'dark'];
+const THEME_STORAGE_KEY = 'prd-theme';
 let currentLang = /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
+let currentTheme = loadStoredTheme();
 let selectedRepo = null;
+let selectedFollowUser = null;
 let lastState = null;
 let requestSeq = 0;
 let mutatingFollowing = false;
+
+function loadStoredTheme() {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    return THEMES.includes(saved) ? saved : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+function saveTheme(theme) {
+  try {
+    if (theme === 'auto') localStorage.removeItem(THEME_STORAGE_KEY);
+    else localStorage.setItem(THEME_STORAGE_KEY, theme);
+  } catch {
+    // Ignore storage failures (e.g. restricted browsing mode)
+  }
+}
 
 const ui = (lang) => UI[lang] || UI.en;
 
@@ -253,6 +288,34 @@ const copyIcon = () => svgIcon([
 const checkIcon = () => svgIcon([
   ['path', { d: 'M3.2 8.5 6.5 11.8 12.8 4.6' }],
 ]);
+
+const themeIcons = {
+  auto: () => svgIcon([
+    ['circle', { cx: '8', cy: '8', r: '5.5' }],
+    ['path', { d: 'M8 2.5a5.5 5.5 0 0 1 0 11Z', fill: 'currentColor', stroke: 'none' }],
+  ]),
+  light: () => svgIcon([
+    ['circle', { cx: '8', cy: '8', r: '3' }],
+    ['path', { d: 'M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1' }],
+  ]),
+  dark: () => svgIcon([
+    ['path', { d: 'M12.6 9.8A5.2 5.2 0 0 1 6.2 3.4a5.5 5.5 0 1 0 6.4 6.4Z' }],
+  ]),
+};
+
+function applyTheme(theme) {
+  currentTheme = THEMES.includes(theme) ? theme : 'auto';
+  if (currentTheme === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = currentTheme;
+
+  const btn = document.getElementById('theme-toggle');
+  if (btn) {
+    const label = ui(currentLang).themeLabel[currentTheme];
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.replaceChildren(themeIcons[currentTheme]());
+  }
+}
 
 function slackCopyButton(p, t) {
   const btn = h('button', {
@@ -523,13 +586,16 @@ function render(s) {
   const t = ui(lang);
   document.documentElement.lang = lang;
 
-  document.getElementById('refresh').textContent = t.refresh;
+  const refreshBtn = document.getElementById('refresh');
+  refreshBtn.textContent = t.refresh;
+  refreshBtn.title = t.refreshTitle;
+  applyTheme(currentTheme);
   document.getElementById('activity-title').textContent = t.activityTitle;
 
   const followInput = document.getElementById('following-input');
   followInput.placeholder = t.followingPlaceholder;
   followInput.setAttribute('aria-label', t.followingInputLabel);
-  document.getElementById('following-add').textContent = t.followingAdd;
+  if (!mutatingFollowing) document.getElementById('following-add').textContent = t.followingAdd;
 
   const err = document.getElementById('error');
   err.hidden = !s.error;
@@ -547,9 +613,16 @@ function render(s) {
     img.title = s.viewer.login;
   }
 
-  document.getElementById('updated').textContent = s.updatedAt
-    ? t.updatedAt(hhmm(s.updatedAt, t), s.pollSeconds)
-    : t.loading;
+  const updatedEl = document.getElementById('updated');
+  const rem = s.rateLimit?.remaining;
+  const cost = s.rateLimit?.cost;
+  const lowQuota = typeof rem === 'number' && rem < LOW_QUOTA_THRESHOLD;
+  const baseUpdated = s.updatedAt ? t.updatedAt(hhmm(s.updatedAt, t), s.pollSeconds) : t.loading;
+  updatedEl.textContent = lowQuota ? `${baseUpdated}${t.quotaLow(rem.toLocaleString(t.locale))}` : baseUpdated;
+  updatedEl.classList.toggle('warn', lowQuota);
+  updatedEl.title = typeof rem === 'number'
+    ? t.quotaTooltip(rem.toLocaleString(t.locale), cost ?? 0)
+    : '';
 
   // Global tab title and favicon always reflect all repos (independent of quick filter).
   const allReview = s.review || [];
@@ -601,9 +674,37 @@ function render(s) {
 
   // Following: collapsed by default, includes duplicates of PRs already shown above
   const followedUsers = s.following || [];
-  const followingPrs = (s.followingPrs || []).filter(matchRepo).sort(byDate('updatedAt', -1));
-  document.getElementById('following-title').textContent = t.followingTitle(followingPrs.length, followedUsers.length);
+  if (selectedFollowUser && !followedUsers.includes(selectedFollowUser)) selectedFollowUser = null;
+  const repoFollowingPrs = (s.followingPrs || []).filter(matchRepo).sort(byDate('updatedAt', -1));
+  const countByUser = new Map();
+  for (const p of repoFollowingPrs) {
+    const key = String(p.author || '').toLowerCase();
+    countByUser.set(key, (countByUser.get(key) || 0) + 1);
+  }
+  const visibleFollowingPrs = selectedFollowUser
+    ? repoFollowingPrs.filter((p) => String(p.author || '').toLowerCase() === selectedFollowUser)
+    : repoFollowingPrs;
+
+  document.getElementById('following-title').textContent = t.followingTitle(repoFollowingPrs.length, followedUsers.length);
   document.getElementById('following-tags').replaceChildren(...followedUsers.map((u) => {
+    const active = selectedFollowUser === u;
+    const count = countByUser.get(u) || 0;
+    const filterBtn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'user-tag-filter',
+        title: t.followingFilter(u),
+        'aria-pressed': String(active),
+      },
+      `@${u}`,
+      count > 0 && h('span', { class: 'count' }, count),
+    );
+    filterBtn.addEventListener('click', () => {
+      selectedFollowUser = active ? null : u;
+      if (lastState) render(lastState);
+    });
+
     const removeBtn = h('button', {
       type: 'button',
       class: 'user-tag-remove',
@@ -611,12 +712,15 @@ function render(s) {
       'aria-label': t.followingRemove(u),
     }, '×');
     removeBtn.addEventListener('click', () => mutateFollowing('remove', u));
-    return h('span', { class: 'user-tag' }, `@${u}`, removeBtn);
+
+    return h('span', { class: `user-tag${active ? ' active' : ''}` }, filterBtn, removeBtn);
   }));
+
+  const followingEmpty = !followedUsers.length
+    ? t.followingEmptyUsers
+    : (selectedFollowUser ? t.followingEmptyUser(selectedFollowUser) : t.followingEmptyPrs);
   document.getElementById('following').replaceChildren(
-    ...(followingPrs.length
-      ? followingPrs.map((p) => followingCard(p, fresh, t))
-      : emptyMsg(followedUsers.length ? t.followingEmptyPrs : t.followingEmptyUsers)),
+    ...(visibleFollowingPrs.length ? visibleFollowingPrs.map((p) => followingCard(p, fresh, t)) : emptyMsg(followingEmpty)),
   );
 
   document.getElementById('activity').replaceChildren(
@@ -660,10 +764,20 @@ async function load(method = 'GET') {
   }
 }
 
-document.getElementById('refresh').addEventListener('click', async (ev) => {
-  ev.target.disabled = true;
+async function triggerRefresh() {
+  const btn = document.getElementById('refresh');
+  if (btn.disabled) return;
+  btn.disabled = true;
   await load('POST');
-  ev.target.disabled = false;
+  btn.disabled = false;
+}
+
+document.getElementById('refresh').addEventListener('click', triggerRefresh);
+
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  const next = THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length];
+  saveTheme(next);
+  applyTheme(next);
 });
 
 document.getElementById('following-add').addEventListener('click', submitFollow);
@@ -677,12 +791,24 @@ document.getElementById('following-input').addEventListener('keydown', (ev) => {
   }
 });
 
+function isTypingTarget(el) {
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
 document.addEventListener('keydown', (ev) => {
-  if (ev.key === 'Escape' && document.activeElement?.tagName !== 'INPUT' && selectedRepo && lastState) {
+  if (isTypingTarget(document.activeElement)) return;
+  if (ev.key === 'Escape' && (selectedRepo || selectedFollowUser) && lastState) {
     selectedRepo = null;
+    selectedFollowUser = null;
     render(lastState);
+  } else if ((ev.key === 'r' || ev.key === 'R') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    ev.preventDefault();
+    triggerRefresh();
   }
 });
 
+applyTheme(currentTheme);
 load();
 setInterval(load, 20_000);

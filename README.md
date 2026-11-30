@@ -9,8 +9,8 @@ A lightweight, local GitHub pull request and review dashboard powered by the [`g
 - **Review queue**: PRs waiting on your review (oldest first, highlighting overdue requests) with bot PRs folded into a separate collapsible section.
 - **Re-reviews**: PRs you already reviewed that received new commits since your last review, prioritizing ones where you requested changes.
 - **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs and includes a compact copy-link button), and *Drafts*.
-- **Follow teammates**: optional collapsible *Following* section (collapsed by default) to keep an eye on teammates' open PRs, CI status, and review state — manage `@username` handles directly from the UI or in config.
-- **Quick repository filter**: clickable chips appear automatically when PRs span multiple repositories (press `Esc` to reset).
+- **Follow teammates**: optional collapsible *Following* section (collapsed by default) to keep an eye on teammates' open PRs, CI status, and review state — manage `@username` handles directly from the UI (click a handle to filter by teammate) or in config.
+- **Quick repository filter & shortcuts**: clickable repository chips when PRs span multiple repos (`Esc` resets active filters, `R` refreshes immediately), plus an Auto / Light / Dark theme toggle and GitHub API quota tooltip in the header.
 - **Status favicon**: dynamically updates the browser tab icon (red = needs attention, blue = review requested, green = ready to merge, gray = all clear) so status stays visible on pinned tabs.
 - **Recent activity & desktop notifications**: tracks status transitions, new review threads, merges, and closures (including by teammates), with native notifications on Windows, macOS, and Linux.
 - **Bilingual (EN / FR)**: automatically follows your system locale, or can be overridden in config.
