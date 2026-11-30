@@ -2,7 +2,10 @@
 
 A lightweight, local GitHub pull request and review dashboard powered by the [`gh` CLI](https://cli.github.com/). Zero npm dependencies, cross-platform desktop notifications, and dark/light mode.
 
-![PR Dashboard screenshot](docs/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="PR Dashboard screenshot" src="docs/screenshot.png">
+</picture>
 
 ## Features
 
