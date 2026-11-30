@@ -31,9 +31,8 @@ const UI = {
     followingInvalid: 'Enter a valid GitHub username (e.g. @alice).',
     activityTitle: 'Recent activity',
     activityEmpty: 'Nothing yet. Changes will appear here (and as desktop notifications).',
-    copySlack: 'Copy for Slack',
-    copySlackTitle: 'Copy PR link formatted for Slack',
-    copied: 'Copied ✓',
+    copyLinkTitle: 'Copy PR link',
+    copied: 'Copied',
     columns: {
       ready: 'Ready to merge',
       fix: 'Needs attention',
@@ -98,9 +97,8 @@ const UI = {
     followingInvalid: 'Saisis un nom d’utilisateur GitHub valide (ex. @alice).',
     activityTitle: 'Activité récente',
     activityEmpty: 'Rien pour l’instant. Les changements apparaîtront ici (et en notification).',
-    copySlack: 'Copier pour Slack',
-    copySlackTitle: 'Copier un lien prêt pour Slack',
-    copied: 'Copié ✓',
+    copyLinkTitle: 'Copier le lien de la PR',
+    copied: 'Copié',
     columns: {
       ready: 'Prêtes à merger',
       fix: 'À traiter',
@@ -226,15 +224,56 @@ async function copyText(text) {
   if (!ok) throw new Error('Copy failed');
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgIcon(shapes) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '13');
+  svg.setAttribute('height', '13');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.5');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const [tag, attrs] of shapes) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    svg.append(el);
+  }
+  return svg;
+}
+
+const copyIcon = () => svgIcon([
+  ['rect', { x: '5.5', y: '5.5', width: '8', height: '8', rx: '1.5' }],
+  ['path', { d: 'M10.5 5.5V3.75A1.25 1.25 0 0 0 9.25 2.5h-5.5A1.25 1.25 0 0 0 2.5 3.75v5.5a1.25 1.25 0 0 0 1.25 1.25H5.5' }],
+]);
+
+const checkIcon = () => svgIcon([
+  ['path', { d: 'M3.2 8.5 6.5 11.8 12.8 4.6' }],
+]);
+
 function slackCopyButton(p, t) {
-  const btn = h('button', { type: 'button', class: 'copy-btn', title: t.copySlackTitle }, t.copySlack);
+  const btn = h('button', {
+    type: 'button',
+    class: 'copy-btn',
+    title: t.copyLinkTitle,
+    'aria-label': t.copyLinkTitle,
+  }, copyIcon());
+  let resetTimer = null;
   btn.addEventListener('click', async () => {
     try {
       await copyText(formatSlackLink(p));
-      btn.textContent = t.copied;
+      btn.replaceChildren(checkIcon());
+      btn.title = t.copied;
+      btn.setAttribute('aria-label', t.copied);
       btn.classList.add('copied');
-      setTimeout(() => {
-        btn.textContent = t.copySlack;
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(() => {
+        btn.replaceChildren(copyIcon());
+        btn.title = t.copyLinkTitle;
+        btn.setAttribute('aria-label', t.copyLinkTitle);
         btn.classList.remove('copied');
       }, 1500);
     } catch {

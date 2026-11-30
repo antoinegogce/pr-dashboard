@@ -8,7 +8,7 @@ A lightweight, local GitHub pull request and review dashboard powered by the [`g
 
 - **Review queue**: PRs waiting on your review (oldest first, highlighting overdue requests) with bot PRs folded into a separate collapsible section.
 - **Re-reviews**: PRs you already reviewed that received new commits since your last review, prioritizing ones where you requested changes.
-- **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs and includes a one-click **Copy for Slack** button), and *Drafts*.
+- **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs and includes a compact copy-link button), and *Drafts*.
 - **Follow teammates**: optional collapsible *Following* section (collapsed by default) to keep an eye on teammates' open PRs, CI status, and review state — manage `@username` handles directly from the UI or in config.
 - **Quick repository filter**: clickable chips appear automatically when PRs span multiple repositories (press `Esc` to reset).
 - **Status favicon**: dynamically updates the browser tab icon (red = needs attention, blue = review requested, green = ready to merge, gray = all clear) so status stays visible on pinned tabs.
@@ -23,8 +23,10 @@ A lightweight, local GitHub pull request and review dashboard powered by the [`g
 
 ## Quick start
 
+No `npm install` needed (zero dependencies):
+
 ```bash
-git clone <repo-url> && cd pr-dashboard
+git clone https://github.com/antoinegogce/pr-dashboard.git && cd pr-dashboard
 node server.js doctor
 node server.js background
 ```
@@ -36,6 +38,24 @@ Want to try it without connecting to GitHub first?
 ```bash
 node server.js demo
 ```
+
+### Setting up with an AI coding agent
+
+If you hand this repository to an AI agent (Cursor, Claude Code, Codex, etc.) to install and launch it for you, the exact non-blocking sequence is:
+
+1. **Do not run `npm install`** (there are no dependencies) and **do not run `node server.js start`** in a blocking terminal — use `background` instead.
+2. Run `node server.js doctor` and check each line:
+   - If `gh` is missing, install it (`winget install GitHub.cli` on Windows, `brew install gh` on macOS, or your Linux package manager).
+   - If `gh` is not authenticated or lacks `repo` / `read:org`, ask the user to run `gh auth login` (or `gh auth refresh -s repo,read:org`) interactively.
+   - Check the **Visible orgs** line: if an organization using SAML SSO is missing, ask the user to authorize SAML SSO for **GitHub CLI** in GitHub Settings.
+   - On macOS, optionally install `brew install terminal-notifier` for clickable notifications.
+3. Start the server detached and verify it is healthy:
+   ```bash
+   node server.js background
+   node server.js status
+   ```
+4. Optionally ask the user if they want auto-start on login (`node server.js autostart install`), a notification check (`node server.js test-notify`), or custom settings in `~/.pr-dashboard/config.json` (`filter`, `following`, `port`, `lang`).
+5. Tell the user to open **http://localhost:4747/**.
 
 ### CLI commands
 
