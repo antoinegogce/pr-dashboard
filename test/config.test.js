@@ -5,7 +5,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { loadConfig, saveFollowing, normalizeLogin, detectLang, DEFAULTS, MAX_FOLLOWING } = require('../lib/config');
+const {
+  loadConfig,
+  saveFollowing,
+  saveConfigPatch,
+  validateSettingsUpdate,
+  normalizeLogin,
+  detectLang,
+  DEFAULTS,
+  MAX_FOLLOWING,
+} = require('../lib/config');
 
 function makeTempConfig(content) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-cfg-'));
@@ -183,6 +192,48 @@ describe('config', () => {
       assert.equal(envOverride.config.claude, false);
       assert.deepEqual(envOverride.config.reposDirs, ['~/a', '~/b']);
       assert.ok(envOverride.warnings.some((w) => w.includes('Unsupported "ide"')));
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('validates settings updates and persists patches while preserving other keys', () => {
+    const patch = validateSettingsUpdate({
+      pollSeconds: 180,
+      staleDays: 5,
+      notify: false,
+      filter: ' org:acme ',
+      lang: 'auto',
+      ide: 'cursor',
+      claude: true,
+      reposDirs: ['~/dev', ' ~/work ', '~/dev'],
+    });
+    assert.deepEqual(patch, {
+      pollSeconds: 180,
+      staleDays: 5,
+      notify: false,
+      filter: 'org:acme',
+      lang: null,
+      ide: 'cursor',
+      claude: true,
+      reposDirs: ['~/dev', '~/work'],
+    });
+
+    assert.throws(() => validateSettingsUpdate({ pollSeconds: 5 }), (e) => e.statusCode === 400);
+    assert.throws(() => validateSettingsUpdate({ ide: 'evil-bin' }), (e) => e.statusCode === 400);
+    assert.throws(() => validateSettingsUpdate({ lang: 'de' }), (e) => e.statusCode === 400);
+
+    const tmp = makeTempConfig({ port: 4747, following: ['alice'], lang: 'fr', ide: 'code' });
+    try {
+      saveConfigPatch(tmp.file, { pollSeconds: 180, lang: null, ide: 'cursor', claude: true });
+      const saved = JSON.parse(fs.readFileSync(tmp.file, 'utf8'));
+      assert.deepEqual(saved, {
+        port: 4747,
+        following: ['alice'],
+        pollSeconds: 180,
+        ide: 'cursor',
+        claude: true,
+      });
     } finally {
       tmp.cleanup();
     }

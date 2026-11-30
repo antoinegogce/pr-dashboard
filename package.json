@@ -1,6 +1,6 @@
 {
   "name": "pr-dashboard",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Local GitHub PR and review dashboard powered by the gh CLI (zero dependencies)",
   "license": "MIT",
   "main": "server.js",
@@ -12,6 +12,7 @@
     "background": "node server.js background",
     "stop": "node server.js stop",
     "status": "node server.js status",
+    "update": "node server.js update",
     "demo": "node server.js demo",
     "doctor": "node server.js doctor",
     "test-notify": "node server.js test-notify",

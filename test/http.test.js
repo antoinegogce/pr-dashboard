@@ -75,6 +75,15 @@ describe('HTTP server hardening', () => {
         return { ok: true, action };
       },
       runUpdate: async () => ({ ok: true, restarting: true, previousPid: process.pid }),
+      getSettings: () => ({ pollSeconds: 120, staleDays: 3, ide: 'cursor', claude: true, reposDirs: ['~/dev'] }),
+      updateSettings: async (body) => {
+        if (body.pollSeconds < 15) {
+          const err = new Error('pollSeconds too low');
+          err.statusCode = 400;
+          throw err;
+        }
+        return { settings: { ...body }, state: { pollSeconds: body.pollSeconds } };
+      },
       logger: { error() {} },
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -279,6 +288,40 @@ describe('HTTP server hardening', () => {
     assert.equal(ok.status, 200);
     assert.equal(JSON.parse(ok.body).ok, true);
     assert.equal(JSON.parse(ok.body).restarting, true);
+  });
+
+  it('serves GET /api/settings and protects POST /api/settings against CSRF and invalid values', async () => {
+    const getRes = await request({ port, reqPath: '/api/settings' });
+    assert.equal(getRes.status, 200);
+    assert.equal(JSON.parse(getRes.body).ide, 'cursor');
+
+    const foreign = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/settings',
+      headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pollSeconds: 180 }),
+    });
+    assert.equal(foreign.status, 403);
+
+    const invalid = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/settings',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pollSeconds: 5 }),
+    });
+    assert.equal(invalid.status, 400);
+
+    const ok = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/settings',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pollSeconds: 180 }),
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(JSON.parse(ok.body).settings.pollSeconds, 180);
   });
 
   it('returns 404 for non-whitelisted paths and traversal attempts', async () => {

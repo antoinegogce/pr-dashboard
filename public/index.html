@@ -16,6 +16,7 @@
   <span class="meta" id="updated">Loading…</span>
   <button id="update-btn" class="update-btn" type="button" hidden></button>
   <button id="theme-toggle" class="icon-btn" type="button" title="Theme: Auto" aria-label="Theme: Auto"></button>
+  <button id="settings-btn" class="icon-btn" type="button" title="Settings" aria-label="Settings"></button>
   <button id="refresh" type="button">Refresh</button>
 </header>
 <main>
@@ -61,5 +62,72 @@
     <div class="panel"><ul class="activity" id="activity"></ul></div>
   </section>
 </main>
+
+<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+  <form id="settings-form" class="settings-form">
+    <div class="dialog-header">
+      <h2 id="settings-title">Settings</h2>
+      <button id="settings-close" class="icon-btn" type="button" aria-label="Close">×</button>
+    </div>
+
+    <div class="dialog-body">
+      <div class="settings-note" id="settings-demo-note" hidden></div>
+
+      <h3 class="settings-group" id="settings-general-title">General</h3>
+      <div class="field-row">
+        <div class="field">
+          <label for="set-lang" id="lbl-lang">Language</label>
+          <select id="set-lang">
+            <option value="auto" id="opt-lang-auto">Auto (system)</option>
+            <option value="en">English</option>
+            <option value="fr">Français</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="set-poll" id="lbl-poll">Poll interval (s)</label>
+          <input id="set-poll" type="number" min="15" max="3600" step="1" required>
+        </div>
+        <div class="field">
+          <label for="set-stale" id="lbl-stale">Stale threshold (d)</label>
+          <input id="set-stale" type="number" min="1" max="365" step="1" required>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="set-filter" id="lbl-filter">GitHub search filter</label>
+        <input id="set-filter" type="text" placeholder="org:acme" maxlength="200" autocomplete="off" spellcheck="false">
+      </div>
+
+      <label class="checkbox-field">
+        <input id="set-notify" type="checkbox">
+        <span id="lbl-notify">Desktop notifications</span>
+      </label>
+
+      <h3 class="settings-group" id="settings-local-title">Local actions</h3>
+      <div class="field">
+        <label for="set-ide" id="lbl-ide">IDE</label>
+        <select id="set-ide"></select>
+      </div>
+
+      <label class="checkbox-field">
+        <input id="set-claude" type="checkbox">
+        <span id="lbl-claude">Claude Code buttons (Review / Fix)</span>
+      </label>
+
+      <div class="field">
+        <label for="set-repos-dirs" id="lbl-repos-dirs">Local repository folders (one per line)</label>
+        <textarea id="set-repos-dirs" rows="3" placeholder="~/dev" spellcheck="false"></textarea>
+        <div class="field-hint" id="settings-repos-hint"></div>
+      </div>
+
+      <div class="settings-error" id="settings-error" hidden></div>
+    </div>
+
+    <div class="dialog-footer">
+      <button id="settings-cancel" type="button">Cancel</button>
+      <button id="settings-save" class="primary-btn" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

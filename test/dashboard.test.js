@@ -218,4 +218,67 @@ describe('dashboard following management', () => {
     assert.equal(launched.length, 1);
     assert.equal(launched[0].pr.url, pr.url);
   });
+
+  it('updates settings live, invalidates repo cache, persists to config.json, and re-polls on filter change', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-set-'));
+    const configFile = path.join(dir, 'config.json');
+    fs.writeFileSync(configFile, JSON.stringify({ port: 4747, following: ['alice'] }), 'utf8');
+
+    let invalidated = 0;
+    const seenFilters = [];
+    const fetchDashboardData = async (filter) => {
+      seenFilters.push(filter);
+      return {
+        viewer: { login: 'alex', avatarUrl: null },
+        rateLimit: { cost: 1, remaining: 4999 },
+        mine: [],
+        review: [],
+        reReview: [],
+        followingPrs: [],
+      };
+    };
+
+    try {
+      const dash = createDashboard(
+        { port: 4747, pollSeconds: 120, staleDays: 3, notify: true, filter: '', lang: 'en', following: ['alice'], ide: null, claude: false, reposDirs: [] },
+        {
+          fetchDashboardData,
+          configFile,
+          resolver: {
+            resolve: () => null,
+            listAvailable: () => [],
+            count: () => 4,
+            invalidate: () => { invalidated += 1; },
+          },
+          logger: { log() {}, error() {} },
+        },
+      );
+
+      assert.equal(dash.getSettings().detectedReposCount, 4);
+      const out = await dash.updateSettings({
+        pollSeconds: 180,
+        staleDays: 7,
+        notify: false,
+        filter: 'org:acme',
+        lang: 'fr',
+        ide: 'cursor',
+        claude: true,
+        reposDirs: ['~/dev'],
+      });
+      assert.equal(invalidated, 1);
+      assert.deepEqual(seenFilters, ['org:acme']);
+      assert.equal(out.state.pollSeconds, 180);
+      assert.equal(out.state.staleDays, 7);
+      assert.equal(out.state.lang, 'fr');
+      assert.equal(out.state.capabilities.ide, 'cursor');
+      assert.equal(out.state.capabilities.claude, true);
+      const saved = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+      assert.equal(saved.port, 4747);
+      assert.deepEqual(saved.following, ['alice']);
+      assert.equal(saved.ide, 'cursor');
+      assert.equal(saved.pollSeconds, 180);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

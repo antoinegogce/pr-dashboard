@@ -154,6 +154,8 @@ function startServer(config, { demo = false, configFile = null, flags = {} } = {
     port: config.port,
     version: pkg.version,
     getState: dashboard.getState,
+    getSettings: dashboard.getSettings,
+    updateSettings: dashboard.updateSettings,
     refresh: dashboard.poll,
     updateFollowing: dashboard.updateFollowing,
     runAction: dashboard.runAction,

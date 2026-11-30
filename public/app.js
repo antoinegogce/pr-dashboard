@@ -54,6 +54,27 @@ const UI = {
       if (!commits?.length) return header;
       return `${header}\n\n${commits.map((c) => `${c.sha ? `${c.sha} ` : ''}${c.subject}`).join('\n')}`;
     },
+    settingsTitle: 'Settings',
+    settingsGeneral: 'General',
+    settingsLocal: 'Local actions',
+    settingsLang: 'Language',
+    settingsLangAuto: 'Auto (system)',
+    settingsPoll: 'Poll interval (s)',
+    settingsStale: 'Stale threshold (d)',
+    settingsFilter: 'GitHub search filter',
+    settingsNotify: 'Desktop notifications',
+    settingsIde: 'IDE',
+    settingsIdeNone: 'Disabled',
+    settingsClaude: 'Claude Code buttons (Review / Fix)',
+    settingsReposDirs: 'Local repository folders (one per line)',
+    settingsReposHint: (n) => (n > 0
+      ? `${n} local git repositor${n > 1 ? 'ies' : 'y'} detected.`
+      : 'No local repositories detected yet (e.g. ~/dev).'),
+    settingsDemoNote: 'Demo mode: settings are read-only and will not modify your local config.',
+    settingsCancel: 'Cancel',
+    settingsSave: 'Save',
+    settingsSaving: 'Saving…',
+    settingsClose: 'Close',
     columns: {
       ready: 'Ready to merge',
       fix: 'Needs attention',
@@ -141,6 +162,27 @@ const UI = {
       if (!commits?.length) return header;
       return `${header}\n\n${commits.map((c) => `${c.sha ? `${c.sha} ` : ''}${c.subject}`).join('\n')}`;
     },
+    settingsTitle: 'Paramètres',
+    settingsGeneral: 'Général',
+    settingsLocal: 'Actions locales',
+    settingsLang: 'Langue',
+    settingsLangAuto: 'Auto (système)',
+    settingsPoll: 'Rafraîchissement (s)',
+    settingsStale: 'Inactivité (j)',
+    settingsFilter: 'Filtre de recherche GitHub',
+    settingsNotify: 'Notifications bureau',
+    settingsIde: 'IDE',
+    settingsIdeNone: 'Désactivé',
+    settingsClaude: 'Boutons Claude Code (Review / Fix)',
+    settingsReposDirs: 'Dossiers de dépôts locaux (un par ligne)',
+    settingsReposHint: (n) => (n > 0
+      ? `${n} dépôt${n > 1 ? 's' : ''} git local${n > 1 ? 'aux' : ''} détecté${n > 1 ? 's' : ''}.`
+      : 'Aucun dépôt local détecté pour l’instant (ex. ~/dev).'),
+    settingsDemoNote: 'Mode démo : paramètres en lecture seule (aucune modification sur disque).',
+    settingsCancel: 'Annuler',
+    settingsSave: 'Enregistrer',
+    settingsSaving: 'Enregistrement…',
+    settingsClose: 'Fermer',
     columns: {
       ready: 'Prêtes à merger',
       fix: 'À traiter',
@@ -330,6 +372,13 @@ const sparkleIcon = () => svgIcon([
 
 const updateIcon = () => svgIcon([
   ['path', { d: 'M8 12.5V3.5M4.5 7 8 3.5 11.5 7' }],
+]);
+
+const settingsIcon = () => svgIcon([
+  ['path', { d: 'M2.5 4.2h11M2.5 8h11M2.5 11.8h11' }],
+  ['circle', { cx: '5.5', cy: '4.2', r: '1.3', fill: 'currentColor' }],
+  ['circle', { cx: '10.5', cy: '8', r: '1.3', fill: 'currentColor' }],
+  ['circle', { cx: '6.5', cy: '11.8', r: '1.3', fill: 'currentColor' }],
 ]);
 
 const themeIcons = {
@@ -734,6 +783,7 @@ function render(s) {
   refreshBtn.textContent = t.refresh;
   refreshBtn.title = t.refreshTitle;
   applyTheme(currentTheme);
+  applySettingsI18n(t);
   document.getElementById('activity-title').textContent = t.activityTitle;
 
   const followInput = document.getElementById('following-input');
@@ -980,6 +1030,131 @@ async function triggerRefresh() {
 document.getElementById('refresh').addEventListener('click', triggerRefresh);
 document.getElementById('update-btn').addEventListener('click', triggerUpdate);
 
+function applySettingsI18n(t) {
+  const btn = document.getElementById('settings-btn');
+  if (btn) {
+    btn.title = t.settingsTitle;
+    btn.setAttribute('aria-label', t.settingsTitle);
+    btn.replaceChildren(settingsIcon());
+  }
+  const setText = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  setText('settings-title', t.settingsTitle);
+  setText('settings-general-title', t.settingsGeneral);
+  setText('settings-local-title', t.settingsLocal);
+  setText('lbl-lang', t.settingsLang);
+  setText('opt-lang-auto', t.settingsLangAuto);
+  setText('lbl-poll', t.settingsPoll);
+  setText('lbl-stale', t.settingsStale);
+  setText('lbl-filter', t.settingsFilter);
+  setText('lbl-notify', t.settingsNotify);
+  setText('lbl-ide', t.settingsIde);
+  setText('lbl-claude', t.settingsClaude);
+  setText('lbl-repos-dirs', t.settingsReposDirs);
+  setText('settings-cancel', t.settingsCancel);
+  const saveBtn = document.getElementById('settings-save');
+  if (saveBtn && !saveBtn.disabled) saveBtn.textContent = t.settingsSave;
+  const closeBtn = document.getElementById('settings-close');
+  if (closeBtn) closeBtn.setAttribute('aria-label', t.settingsClose);
+}
+
+async function openSettings() {
+  const dialog = document.getElementById('settings-dialog');
+  const errEl = document.getElementById('settings-error');
+  const demoNote = document.getElementById('settings-demo-note');
+  const saveBtn = document.getElementById('settings-save');
+  const t = ui(currentLang);
+  errEl.hidden = true;
+  errEl.textContent = '';
+
+  try {
+    const res = await fetch('/api/settings', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const cfg = await res.json();
+
+    document.getElementById('set-lang').value = cfg.lang || 'auto';
+    document.getElementById('set-poll').value = String(cfg.pollSeconds ?? 120);
+    document.getElementById('set-stale').value = String(cfg.staleDays ?? 3);
+    document.getElementById('set-filter').value = cfg.filter || '';
+    document.getElementById('set-notify').checked = Boolean(cfg.notify);
+    document.getElementById('set-claude').checked = Boolean(cfg.claude);
+    document.getElementById('set-repos-dirs').value = (cfg.reposDirs || []).join('\n');
+
+    const ideSel = document.getElementById('set-ide');
+    ideSel.replaceChildren(
+      h('option', { value: '' }, t.settingsIdeNone),
+      ...(cfg.ideOptions || []).map((o) => h('option', { value: o.id }, `${o.label} (${o.id})`)),
+    );
+    ideSel.value = cfg.ide || '';
+
+    document.getElementById('settings-repos-hint').textContent = t.settingsReposHint(cfg.detectedReposCount || 0);
+    demoNote.hidden = !cfg.demo;
+    demoNote.textContent = cfg.demo ? t.settingsDemoNote : '';
+    saveBtn.disabled = Boolean(cfg.demo);
+    saveBtn.textContent = t.settingsSave;
+    dialog.showModal();
+  } catch (e) {
+    const err = document.getElementById('error');
+    err.hidden = false;
+    err.textContent = e.message;
+  }
+}
+
+async function submitSettings(ev) {
+  ev.preventDefault();
+  const dialog = document.getElementById('settings-dialog');
+  const errEl = document.getElementById('settings-error');
+  const saveBtn = document.getElementById('settings-save');
+  const t = ui(currentLang);
+
+  const reposDirs = document.getElementById('set-repos-dirs').value
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  const payload = {
+    lang: document.getElementById('set-lang').value,
+    pollSeconds: Number(document.getElementById('set-poll').value),
+    staleDays: Number(document.getElementById('set-stale').value),
+    filter: document.getElementById('set-filter').value.trim(),
+    notify: document.getElementById('set-notify').checked,
+    ide: document.getElementById('set-ide').value,
+    claude: document.getElementById('set-claude').checked,
+    reposDirs,
+  };
+
+  errEl.hidden = true;
+  saveBtn.disabled = true;
+  saveBtn.textContent = t.settingsSaving;
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (data.state) render(data.state);
+    dialog.close();
+  } catch (e) {
+    errEl.hidden = false;
+    errEl.textContent = e.message;
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = ui(currentLang).settingsSave;
+  }
+}
+
+document.getElementById('settings-btn').addEventListener('click', openSettings);
+document.getElementById('settings-form').addEventListener('submit', submitSettings);
+document.getElementById('settings-close').addEventListener('click', () => document.getElementById('settings-dialog').close());
+document.getElementById('settings-cancel').addEventListener('click', () => document.getElementById('settings-dialog').close());
+document.getElementById('settings-dialog').addEventListener('click', (ev) => {
+  if (ev.target === ev.currentTarget) ev.currentTarget.close();
+});
+
 document.getElementById('theme-toggle').addEventListener('click', () => {
   const next = THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length];
   saveTheme(next);
@@ -1004,6 +1179,7 @@ function isTypingTarget(el) {
 }
 
 document.addEventListener('keydown', (ev) => {
+  if (document.getElementById('settings-dialog')?.open) return;
   if (isTypingTarget(document.activeElement)) return;
   if (ev.key === 'Escape' && (selectedRepo || selectedFollowUser) && lastState) {
     selectedRepo = null;
@@ -1016,5 +1192,6 @@ document.addEventListener('keydown', (ev) => {
 });
 
 applyTheme(currentTheme);
+applySettingsI18n(ui(currentLang));
 load();
 setInterval(load, 20_000);
