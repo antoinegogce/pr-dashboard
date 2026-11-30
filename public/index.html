@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PR Dashboard</title>
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <img id="avatar" alt="" hidden>
+  <h1>PR Dashboard</h1>
+  <span class="spacer"></span>
+  <span class="meta" id="updated">Loading…</span>
+  <button id="refresh" type="button">Refresh</button>
+</header>
+<main>
+  <div class="error" id="error" hidden></div>
+
+  <section>
+    <h2 id="review-title">Waiting for your review</h2>
+    <div class="grid" id="review"></div>
+    <details class="bots" id="bots-wrap" hidden>
+      <summary id="bots-title">Bots</summary>
+      <div class="grid" id="bots"></div>
+    </details>
+  </section>
+
+  <section>
+    <h2 id="rereview-title">Needs re-review</h2>
+    <div class="grid" id="rereview"></div>
+  </section>
+
+  <section>
+    <h2 id="mine-title">My PRs</h2>
+    <div class="columns" id="mine"></div>
+  </section>
+
+  <section>
+    <h2 id="activity-title">Recent activity</h2>
+    <div class="panel"><ul class="activity" id="activity"></ul></div>
+  </section>
+</main>
+</body>
+</html>

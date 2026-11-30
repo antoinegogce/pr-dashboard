@@ -1,0 +1,152 @@
+# PR Dashboard
+
+A lightweight, local GitHub pull request and review dashboard powered by the [`gh` CLI](https://cli.github.com/). Zero npm dependencies, cross-platform desktop notifications, and dark/light mode.
+
+![PR Dashboard screenshot](docs/screenshot.png)
+
+## Features
+
+- **Review queue**: PRs waiting on your review (oldest first, highlighting overdue requests) with bot PRs folded into a separate collapsible section.
+- **Re-reviews**: PRs you already reviewed that received new commits since your last review, prioritizing ones where you requested changes.
+- **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs), and *Drafts*.
+- **Recent activity & desktop notifications**: tracks status transitions, new review threads, merges, and closures (including by teammates), with native notifications on Windows, macOS, and Linux.
+- **Bilingual (EN / FR)**: automatically follows your system locale, or can be overridden in config.
+- **Zero dependencies**: built purely on Node.js standard library modules and `gh api graphql`.
+
+## Prerequisites
+
+- **Node.js 20+**
+- **GitHub CLI (`gh`)**, installed and authenticated (`gh auth login`) with the `repo` and `read:org` scopes.
+
+## Quick start
+
+```bash
+git clone <repo-url> && cd pr-dashboard
+node server.js doctor
+node server.js background
+```
+
+Then open **http://localhost:4747/** in your browser.
+
+Want to try it without connecting to GitHub first?
+
+```bash
+node server.js demo
+```
+
+### CLI commands
+
+You can run commands via `node server.js <command>` or `npm run <script>` (or `pr-dashboard <command>` after `npm link`):
+
+| Command | Description |
+| --- | --- |
+| `start` *(default)* | Run the dashboard in the foreground |
+| `background` | Start the dashboard detached in the background (logs to `~/.pr-dashboard/dashboard.log`) |
+| `stop` | Stop the running dashboard (verified via `/api/health`) |
+| `status` | Check whether the dashboard is running |
+| `demo` | Serve generic sample data without calling `gh` or sending notifications |
+| `doctor` | Check Node version, `gh`, auth scopes, notification tool, auto-start, and config |
+| `test-notify` | Send a test desktop notification |
+| `autostart install` | Start PR Dashboard automatically when you sign in |
+| `autostart uninstall` | Remove the auto-start entry |
+
+Pass `--port <port>` (or `-p`) to override the port, and `--lang <en|fr>` (or `-l`) to override the language.
+
+## Auto-start on login
+
+```bash
+node server.js autostart install
+```
+
+What this creates on each OS:
+
+- **Windows**: `PR Dashboard.lnk` in your Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`).
+- **macOS**: `~/Library/LaunchAgents/io.github.pr-dashboard.plist` capturing your current `PATH` and `LANG` (so Homebrew-installed `gh` is found at login).
+- **Linux**: `~/.config/autostart/pr-dashboard.desktop`.
+
+To remove it:
+
+```bash
+node server.js autostart uninstall
+```
+
+## Configuration
+
+Settings are loaded in increasing order of priority:
+
+1. Built-in defaults
+2. `~/.pr-dashboard/config.json` (or the path in `PRD_CONFIG`)
+3. `PRD_*` environment variables
+4. CLI flags (`--port`, `--lang`)
+
+Example `~/.pr-dashboard/config.json`:
+
+```json
+{
+  "port": 4747,
+  "pollSeconds": 60,
+  "staleDays": 3,
+  "notify": true,
+  "filter": "org:acme",
+  "lang": "en"
+}
+```
+
+| Config key | Env variable | Default | Description |
+| --- | --- | --- | --- |
+| `port` | `PRD_PORT` | `4747` | Local HTTP port (`1`–`65535`) |
+| `pollSeconds` | `PRD_POLL_SECONDS` | `60` | Polling interval in seconds (`15`–`3600`) |
+| `staleDays` | `PRD_STALE_DAYS` | `3` | Days before an idle PR or review request is flagged (`1`–`365`) |
+| `notify` | `PRD_NOTIFY` | `true` | Enable desktop notifications (`true`/`false`, `1`/`0`) |
+| `filter` | `PRD_FILTER` | `""` | Extra GitHub search qualifier appended to every query (e.g. `org:acme`) |
+| `lang` | `PRD_LANG` | auto | Force UI and notification language (`en` or `fr`) |
+| — | `PRD_CONFIG` | `~/.pr-dashboard/config.json` | Custom path to the JSON config file |
+
+## Notifications by OS
+
+- **Windows**: uses native Windows toast notifications via PowerShell out of the box. Clicking a notification opens the PR (or the failing CI job log).
+- **macOS**: works out of the box with `osascript`, or with clickable notifications when `terminal-notifier` is installed (recommended):
+  ```bash
+  brew install terminal-notifier
+  ```
+- **Linux**: uses `notify-send` (`libnotify-bin` on Debian/Ubuntu, `libnotify` on Fedora/Arch).
+
+If the OS notification tool is missing, the dashboard keeps running and logs a single warning instead of crashing. Verify notifications anytime with:
+
+```bash
+node server.js test-notify
+```
+
+## Security & privacy
+
+- **No credential handling**: PR Dashboard never reads, stores, or passes GitHub tokens. All GitHub API requests go through your existing `gh` CLI session.
+- **Zero dependencies**: no third-party npm packages are installed or loaded at runtime.
+- **Localhost only**: the HTTP server binds strictly to `127.0.0.1`.
+- **Hardened HTTP**: enforces a strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a static file allowlist, `Host` header validation against DNS rebinding, and `Origin` / `Sec-Fetch-Site` validation on `POST /api/refresh`.
+- **Safe process control**: `stop` and `status` verify the target via `GET /api/health` (`app === "pr-dashboard"`) before signaling the PID.
+- **Local data only**: PR state is kept in memory; the only files written are `~/.pr-dashboard/dashboard.log` and your optional `~/.pr-dashboard/config.json`.
+
+## Troubleshooting
+
+- **Missing PRs from a SAML SSO organization**: GitHub silently omits organizations whose SAML SSO has not been authorized for the **GitHub CLI** OAuth app — no error is returned. Go to GitHub **Settings → Applications → Authorized OAuth Apps → GitHub CLI → Configure SSO** and authorize every organization you want to track (or run `gh auth refresh`).
+- **Missing scopes**: run `node server.js doctor`. If `repo` or `read:org` is missing, run `gh auth refresh -s repo,read:org`.
+- **macOS auto-start cannot find `gh`**: re-run `node server.js autostart install` from a terminal where `gh` is in your `PATH` so the LaunchAgent records the right `PATH`.
+- **Logs**: check `~/.pr-dashboard/dashboard.log` when running in background mode.
+
+## Limits
+
+- Fetches up to **50** of your own open PRs (`author:@me`) and up to **30** PRs for each of the other two lists (`review-requested:@me` and `reviewed-by:@me`). Use `filter` / `PRD_FILTER` (e.g. `org:acme`) if you need to scope results.
+- Keeps the 50 most recent activity events in memory (reset on restart).
+
+## Uninstalling
+
+```bash
+node server.js autostart uninstall
+node server.js stop
+```
+
+Then delete the `~/.pr-dashboard` directory and the cloned `pr-dashboard` folder.
+
+## License
+
+[MIT](LICENSE)

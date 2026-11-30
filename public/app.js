@@ -1,0 +1,352 @@
+'use strict';
+// Frontend renderer for PR Dashboard. Uses strict DOM APIs and CSS classes (no inline styles/scripts).
+
+const UI = {
+  en: {
+    locale: 'en-US',
+    loading: 'Loading…',
+    refresh: 'Refresh',
+    updatedAt: (time, secs) => `Updated at ${time} · every ${secs}s`,
+    fetchError: (err) => `Error during last update:\n${err}`,
+    unreachable: (msg) => `Cannot reach local server (${msg}). Is it running?`,
+    reviewTitle: (n) => `Waiting for your review (${n})`,
+    reviewEmpty: 'Nobody is waiting on you 🎉',
+    botsTitle: (n) => `Bots (${n})`,
+    rereviewTitle: (n) => `Needs re-review (${n})`,
+    rereviewEmpty: 'No new commits on PRs you reviewed.',
+    mineTitle: (n) => `My PRs (${n})`,
+    activityTitle: 'Recent activity',
+    activityEmpty: 'Nothing yet. Changes will appear here (and as desktop notifications).',
+    columns: {
+      ready: 'Ready to merge',
+      fix: 'Needs attention',
+      waiting: 'Waiting',
+      draft: 'Drafts',
+    },
+    myReview: {
+      APPROVED: ['ok', 'You approved'],
+      CHANGES_REQUESTED: ['ko', 'You requested changes'],
+      COMMENTED: ['neutral', 'You commented'],
+      DISMISSED: ['neutral', 'Your review was dismissed'],
+      fallback: ['neutral', 'You reviewed'],
+    },
+    agoNow: 'just now',
+    agoMin: (n) => `${n}m ago`,
+    agoHour: (n) => `${n}h ago`,
+    agoDay: (n) => `${n}d ago`,
+    ciOk: 'CI ✓',
+    ciPending: 'CI running',
+    ciFail: 'CI ✗',
+    openLog: (name) => `${name} — open log`,
+    approved: 'Approved',
+    changesRequested: 'Changes requested',
+    reviewRequired: 'Review required',
+    conflicts: 'Merge conflicts',
+    behind: 'Branch out of date',
+    unresolved: (n) => (n > 1 ? `${n} unresolved threads` : '1 unresolved thread'),
+    idle: (d) => `Idle for ${d}d`,
+    waitingOn: (list) => `Waiting: ${list}`,
+    updated: (when) => `updated ${when}`,
+    requestedBy: (author, when) => `by ${author} · requested ${when}`,
+    waitingSince: (d) => `Waiting ${d}d`,
+    draft: 'Draft',
+    newCommits: (author, when) => `by ${author} · new commits ${when}`,
+  },
+  fr: {
+    locale: 'fr-FR',
+    loading: 'Chargement…',
+    refresh: 'Rafraîchir',
+    updatedAt: (time, secs) => `Mis à jour à ${time} · toutes les ${secs} s`,
+    fetchError: (err) => `Erreur lors de la dernière mise à jour :\n${err}`,
+    unreachable: (msg) => `Impossible de joindre le serveur local (${msg}). Il est lancé ?`,
+    reviewTitle: (n) => `On m'attend en review (${n})`,
+    reviewEmpty: 'Personne ne t’attend 🎉',
+    botsTitle: (n) => `Bots (${n})`,
+    rereviewTitle: (n) => `À re-reviewer (${n})`,
+    rereviewEmpty: 'Aucun nouveau commit sur les PR que tu as reviewées.',
+    mineTitle: (n) => `Mes PR (${n})`,
+    activityTitle: 'Activité récente',
+    activityEmpty: 'Rien pour l’instant. Les changements apparaîtront ici (et en notification).',
+    columns: {
+      ready: 'Prêtes à merger',
+      fix: 'À traiter',
+      waiting: 'En attente',
+      draft: 'Drafts',
+    },
+    myReview: {
+      APPROVED: ['ok', 'Tu avais approuvé'],
+      CHANGES_REQUESTED: ['ko', 'Tu avais demandé des changements'],
+      COMMENTED: ['neutral', 'Tu avais commenté'],
+      DISMISSED: ['neutral', 'Ta review a été invalidée'],
+      fallback: ['neutral', 'Tu avais reviewé'],
+    },
+    agoNow: 'à l’instant',
+    agoMin: (n) => `il y a ${n} min`,
+    agoHour: (n) => `il y a ${n} h`,
+    agoDay: (n) => `il y a ${n} j`,
+    ciOk: 'CI ✓',
+    ciPending: 'CI en cours',
+    ciFail: 'CI ✗',
+    openLog: (name) => `${name} — ouvrir le log`,
+    approved: 'Approuvée',
+    changesRequested: 'Changes requested',
+    reviewRequired: 'Review requise',
+    conflicts: 'Conflits',
+    behind: 'Branche en retard',
+    unresolved: (n) => (n > 1 ? `${n} fils non résolus` : '1 fil non résolu'),
+    idle: (d) => `Rien depuis ${d} j`,
+    waitingOn: (list) => `Attend : ${list}`,
+    updated: (when) => `mise à jour ${when}`,
+    requestedBy: (author, when) => `par ${author} · demandée ${when}`,
+    waitingSince: (d) => `En attente depuis ${d} j`,
+    draft: 'Draft',
+    newCommits: (author, when) => `par ${author} · nouveaux commits ${when}`,
+  },
+};
+
+const COLUMNS = [
+  { id: 'ready', cls: 'ok', accent: 'green' },
+  { id: 'fix', cls: 'ko', accent: 'red' },
+  { id: 'waiting', cls: 'warn', accent: 'amber' },
+  { id: 'draft', cls: 'neutral', accent: 'gray' },
+];
+
+const EVENT_CLASS = {
+  ready: 'ok',
+  approved: 'ok',
+  merged: 'ok',
+  fix: 'ko',
+  closed: 'ko',
+  comment: 'warn',
+  rereview: 'warn',
+  review: 'info',
+};
+
+const FRESH_MS = 15 * 60 * 1000;
+let currentLang = /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
+
+const ui = (lang) => UI[lang] || UI.en;
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else el.setAttribute(k, v);
+  }
+  for (const c of kids.flat()) {
+    if (c != null && c !== false) el.append(c instanceof Node ? c : String(c));
+  }
+  return el;
+}
+
+// Allow only http(s) URLs (CI logs may live outside GitHub).
+const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
+const badge = (cls, text, title) => h('span', { class: `badge ${cls}`, title }, text);
+const linkBadge = (cls, text, url, title) => (safeUrl(url)
+  ? h('a', { class: `badge ${cls}`, href: safeUrl(url), target: '_blank', rel: 'noopener noreferrer', title }, text)
+  : badge(cls, text, title));
+const link = (cls, url, ...kids) => h('a', { class: cls, href: safeUrl(url), target: '_blank', rel: 'noopener noreferrer' }, ...kids);
+
+function ago(iso, t) {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return t.agoNow;
+  if (s < 3600) return t.agoMin(Math.floor(s / 60));
+  if (s < 86400) return t.agoHour(Math.floor(s / 3600));
+  return t.agoDay(Math.floor(s / 86400));
+}
+
+const days = (iso) => Math.floor((Date.now() - new Date(iso)) / 86_400_000);
+const hhmm = (iso, t) => new Date(iso).toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' });
+const short = (repo) => repo.split('/').pop();
+const repoLine = (p) => h('div', { class: 'repo', title: p.repo }, short(p.repo), h('span', { class: 'num' }, ` #${p.number}`));
+
+function avatarEl(author, avatarUrl) {
+  const src = safeUrl(avatarUrl);
+  if (src) return h('img', { src, alt: '' });
+  const initial = (author || '?').replace(/[^a-z0-9]/gi, '').charAt(0) || '?';
+  return h('span', { class: 'avatar-fallback', 'aria-hidden': 'true' }, initial);
+}
+
+// CI status: when failing, show one clickable badge per failing job linking to its log.
+function ciBadges(p, t) {
+  if (p.ci === 'SUCCESS') return [badge('ok', t.ciOk)];
+  if (p.ci === 'PENDING' || p.ci === 'EXPECTED') return [badge('warn', t.ciPending)];
+  if (p.ci !== 'FAILURE' && p.ci !== 'ERROR') return [];
+  const checks = p.failedChecks || [];
+  if (!checks.length) return [badge('ko', t.ciFail)];
+  const shown = checks.slice(0, 3).map((c) => linkBadge('ko', `✗ ${c.name}`, c.url, t.openLog(c.name)));
+  if (checks.length > 3) {
+    shown.push(badge('ko', `+${checks.length - 3}`, checks.slice(3).map((c) => c.name).join('\n')));
+  }
+  return shown;
+}
+
+function reviewBadge(d, t) {
+  if (d === 'APPROVED') return badge('ok', t.approved);
+  if (d === 'CHANGES_REQUESTED') return badge('ko', t.changesRequested);
+  if (d === 'REVIEW_REQUIRED') return badge('neutral', t.reviewRequired);
+  return null;
+}
+
+const card = (p, fresh, accent, ...kids) =>
+  h('div', { class: `card accent-${accent}${fresh.has(p.url) ? ' fresh' : ''}` }, ...kids);
+
+function myCard(p, fresh, accent, staleDays, t) {
+  const idle = days(p.updatedAt);
+  return card(p, fresh, accent,
+    h('div', { class: 'body' },
+      repoLine(p),
+      link('title', p.url, p.title),
+      h('div', { class: 'sub' }, t.updated(ago(p.updatedAt, t))),
+      h('div', { class: 'badges' },
+        ciBadges(p, t),
+        reviewBadge(p.reviewDecision, t),
+        p.mergeable === 'CONFLICTING' && badge('ko', t.conflicts),
+        p.mergeState === 'BEHIND' && badge('warn', t.behind),
+        p.unresolved > 0 && badge('warn', t.unresolved(p.unresolved)),
+        p.category === 'waiting' && idle >= staleDays && badge('ko', t.idle(idle)),
+        p.reviewers.length > 0 && badge('neutral', t.waitingOn(p.reviewers.join(', '))),
+      ),
+    ),
+  );
+}
+
+function reviewCard(p, fresh, staleDays, t) {
+  const since = p.requestedAt || p.createdAt;
+  const waited = days(since);
+  return card(p, fresh, p.isBot ? 'gray' : 'blue',
+    avatarEl(p.author, p.authorAvatar),
+    h('div', { class: 'body' },
+      repoLine(p),
+      link('title', p.url, p.title),
+      h('div', { class: 'sub' }, t.requestedBy(p.author, ago(since, t))),
+      h('div', { class: 'badges' },
+        !p.isBot && waited >= staleDays && badge('ko', t.waitingSince(waited)),
+        p.isDraft && badge('neutral', t.draft),
+        ciBadges(p, t),
+        badge('neutral', `+${p.additions} −${p.deletions}`),
+      ),
+    ),
+  );
+}
+
+function reReviewCard(p, fresh, t) {
+  const [cls, label] = t.myReview[p.myReview?.state] || t.myReview.fallback;
+  return card(p, fresh, 'amber',
+    avatarEl(p.author, p.authorAvatar),
+    h('div', { class: 'body' },
+      repoLine(p),
+      link('title', p.url, p.title),
+      h('div', { class: 'sub' }, t.newCommits(p.author, ago(p.headAt || p.updatedAt, t))),
+      h('div', { class: 'badges' },
+        badge(cls, label),
+        p.isDraft && badge('neutral', t.draft),
+        ciBadges(p, t),
+      ),
+    ),
+  );
+}
+
+const byDate = (key, dir = 1) => (a, b) => dir * (new Date(a[key]) - new Date(b[key]));
+const emptyMsg = (text) => [h('div', { class: 'empty' }, text)];
+
+function render(s) {
+  const lang = s.lang || currentLang;
+  currentLang = lang;
+  const t = ui(lang);
+  document.documentElement.lang = lang;
+
+  document.getElementById('refresh').textContent = t.refresh;
+  document.getElementById('activity-title').textContent = t.activityTitle;
+
+  const err = document.getElementById('error');
+  err.hidden = !s.error;
+  err.textContent = s.error ? t.fetchError(s.error) : '';
+
+  if (s.viewer) {
+    const img = document.getElementById('avatar');
+    const src = safeUrl(s.viewer.avatarUrl);
+    if (src) {
+      img.src = src;
+      img.hidden = false;
+    } else {
+      img.hidden = true;
+    }
+    img.title = s.viewer.login;
+  }
+
+  document.getElementById('updated').textContent = s.updatedAt
+    ? t.updatedAt(hhmm(s.updatedAt, t), s.pollSeconds)
+    : t.loading;
+
+  const fresh = new Set(s.events.filter((e) => Date.now() - new Date(e.at) < FRESH_MS).map((e) => e.url));
+  const staleDays = s.staleDays ?? 3;
+
+  // Review requests: humans first (oldest waiting first), bots folded separately
+  const review = [...s.review].sort((a, b) => new Date(a.requestedAt || a.createdAt) - new Date(b.requestedAt || b.createdAt));
+  const humans = review.filter((p) => !p.isBot);
+  const bots = review.filter((p) => p.isBot);
+  document.getElementById('review-title').textContent = t.reviewTitle(humans.length);
+  document.getElementById('review').replaceChildren(
+    ...(humans.length ? humans.map((p) => reviewCard(p, fresh, staleDays, t)) : emptyMsg(t.reviewEmpty)),
+  );
+  document.getElementById('bots-wrap').hidden = !bots.length;
+  document.getElementById('bots-title').textContent = t.botsTitle(bots.length);
+  document.getElementById('bots').replaceChildren(...bots.map((p) => reviewCard(p, fresh, staleDays, t)));
+
+  // Re-reviews: PRs where you requested changes first, then newest commits
+  const rank = (p) => (p.myReview?.state === 'CHANGES_REQUESTED' ? 0 : 1);
+  const reReview = [...(s.reReview || [])].sort((a, b) => rank(a) - rank(b) || byDate('headAt', -1)(a, b));
+  document.getElementById('rereview-title').textContent = t.rereviewTitle(reReview.length);
+  document.getElementById('rereview').replaceChildren(
+    ...(reReview.length ? reReview.map((p) => reReviewCard(p, fresh, t)) : emptyMsg(t.rereviewEmpty)),
+  );
+
+  // My PRs: four columns, most recently updated first
+  const mine = [...s.mine].sort(byDate('updatedAt', -1));
+  document.getElementById('mine-title').textContent = t.mineTitle(mine.length);
+  document.getElementById('mine').replaceChildren(...COLUMNS.map((c) => {
+    const items = mine.filter((p) => p.category === c.id);
+    return h('div', { class: 'col' },
+      h('h3', null, h('span', { class: `dot ${c.cls}` }), t.columns[c.id], h('span', { class: 'count' }, items.length)),
+      items.length ? items.map((p) => myCard(p, fresh, c.accent, staleDays, t)) : h('div', { class: 'empty' }, '—'),
+    );
+  }));
+
+  document.getElementById('activity').replaceChildren(
+    ...(s.events.length
+      ? s.events.map((e) => h('li', null,
+          h('time', { datetime: e.at }, hhmm(e.at, t)),
+          h('span', { class: `dot ${EVENT_CLASS[e.kind] || 'neutral'}` }),
+          h('span', null, h('strong', null, e.message), ' — ',
+            link(null, e.url, h('strong', null, short(e.repo)), h('span', { class: 'num' }, ` #${e.number}`), ` ${e.title}`))))
+      : [h('li', { class: 'empty' }, t.activityEmpty)]),
+  );
+
+  const pending = humans.length + reReview.filter((p) => !p.isBot).length + mine.filter((p) => p.category === 'fix').length;
+  document.title = pending ? `(${pending}) PR Dashboard` : 'PR Dashboard';
+}
+
+async function load(method = 'GET') {
+  const url = method === 'POST' ? '/api/refresh' : '/api/state';
+  try {
+    const res = await fetch(url, { method });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    render(await res.json());
+  } catch (e) {
+    const t = ui(currentLang);
+    const err = document.getElementById('error');
+    err.hidden = false;
+    err.textContent = t.unreachable(e.message);
+  }
+}
+
+document.getElementById('refresh').addEventListener('click', async (ev) => {
+  ev.target.disabled = true;
+  await load('POST');
+  ev.target.disabled = false;
+});
+
+load();
+setInterval(load, 20_000);

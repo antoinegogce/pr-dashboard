@@ -1,0 +1,25 @@
+{
+  "name": "pr-dashboard",
+  "version": "0.1.0",
+  "description": "Local GitHub PR and review dashboard powered by the gh CLI (zero dependencies)",
+  "license": "MIT",
+  "main": "server.js",
+  "bin": {
+    "pr-dashboard": "./server.js"
+  },
+  "scripts": {
+    "start": "node server.js start",
+    "background": "node server.js background",
+    "stop": "node server.js stop",
+    "status": "node server.js status",
+    "demo": "node server.js demo",
+    "doctor": "node server.js doctor",
+    "test-notify": "node server.js test-notify",
+    "autostart:install": "node server.js autostart install",
+    "autostart:uninstall": "node server.js autostart uninstall",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -1,0 +1,177 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  analyze,
+  failedChecks,
+  normalize,
+  needsReReview,
+  classifyGhError,
+  runGh,
+} = require('../lib/github');
+
+describe('analyze', () => {
+  it('classifies drafts even when reasons exist', () => {
+    const res = analyze({
+      isDraft: true,
+      ci: 'FAILURE',
+      mergeable: 'CONFLICTING',
+      reviewDecision: 'CHANGES_REQUESTED',
+      mergeState: 'BEHIND',
+    });
+    assert.equal(res.category, 'draft');
+    assert.deepEqual(res.reasons, ['ci', 'conflicts', 'changes', 'behind']);
+  });
+
+  it('classifies fix with language-independent reason codes', () => {
+    assert.deepEqual(
+      analyze({ isDraft: false, ci: 'FAILURE', mergeable: 'MERGEABLE', reviewDecision: null, mergeState: 'UNSTABLE' }),
+      { category: 'fix', reasons: ['ci'] },
+    );
+    assert.deepEqual(
+      analyze({ isDraft: false, ci: 'ERROR', mergeable: 'CONFLICTING', reviewDecision: 'CHANGES_REQUESTED', mergeState: 'BEHIND' }),
+      { category: 'fix', reasons: ['ci', 'conflicts', 'changes', 'behind'] },
+    );
+  });
+
+  it('classifies ready for CLEAN and HAS_HOOKS', () => {
+    assert.deepEqual(
+      analyze({ isDraft: false, ci: 'SUCCESS', mergeable: 'MERGEABLE', reviewDecision: 'APPROVED', mergeState: 'CLEAN' }),
+      { category: 'ready', reasons: [] },
+    );
+    assert.deepEqual(
+      analyze({ isDraft: false, ci: 'SUCCESS', mergeable: 'MERGEABLE', reviewDecision: 'APPROVED', mergeState: 'HAS_HOOKS' }),
+      { category: 'ready', reasons: [] },
+    );
+  });
+
+  it('classifies waiting when blocked without fix reasons', () => {
+    assert.deepEqual(
+      analyze({ isDraft: false, ci: 'PENDING', mergeable: 'MERGEABLE', reviewDecision: 'REVIEW_REQUIRED', mergeState: 'BLOCKED' }),
+      { category: 'waiting', reasons: [] },
+    );
+  });
+});
+
+describe('failedChecks', () => {
+  it('returns empty array when rollup is missing or not failing', () => {
+    assert.deepEqual(failedChecks(null), []);
+    assert.deepEqual(failedChecks({ state: 'SUCCESS', contexts: { nodes: [] } }), []);
+    assert.deepEqual(failedChecks({ state: 'PENDING', contexts: { nodes: [] } }), []);
+  });
+
+  it('extracts failing CheckRuns and StatusContexts with URLs', () => {
+    const rollup = {
+      state: 'FAILURE',
+      contexts: {
+        nodes: [
+          { __typename: 'CheckRun', name: 'unit-tests', conclusion: 'FAILURE', detailsUrl: 'https://example.com/run/1' },
+          { __typename: 'CheckRun', name: 'e2e', conclusion: 'TIMED_OUT', detailsUrl: 'https://example.com/run/2' },
+          { __typename: 'CheckRun', name: 'lint', conclusion: 'SUCCESS', detailsUrl: 'https://example.com/run/3' },
+          { __typename: 'StatusContext', context: 'ci/deploy', state: 'ERROR', targetUrl: 'https://example.com/status/1' },
+        ],
+      },
+    };
+    assert.deepEqual(failedChecks(rollup), [
+      { name: 'unit-tests', url: 'https://example.com/run/1' },
+      { name: 'e2e', url: 'https://example.com/run/2' },
+      { name: 'ci/deploy', url: 'https://example.com/status/1' },
+    ]);
+  });
+
+  it('deduplicates repeated failures for the same job name', () => {
+    const rollup = {
+      state: 'FAILURE',
+      contexts: {
+        nodes: [
+          { __typename: 'CheckRun', name: 'build', conclusion: 'FAILURE', detailsUrl: 'https://example.com/run/1' },
+          { __typename: 'CheckRun', name: 'build', conclusion: 'CANCELLED', detailsUrl: 'https://example.com/run/2' },
+        ],
+      },
+    };
+    assert.deepEqual(failedChecks(rollup), [
+      { name: 'build', url: 'https://example.com/run/1' },
+    ]);
+  });
+
+  it('excludes a job that failed earlier and succeeded on rerun', () => {
+    const rollup = {
+      state: 'FAILURE',
+      contexts: {
+        nodes: [
+          { __typename: 'CheckRun', name: 'flaky-test', conclusion: 'FAILURE', detailsUrl: 'https://example.com/run/1' },
+          { __typename: 'CheckRun', name: 'flaky-test', conclusion: 'SUCCESS', detailsUrl: 'https://example.com/run/2' },
+          { __typename: 'StatusContext', context: 'external/check', state: 'FAILURE', targetUrl: 'https://example.com/s/1' },
+          { __typename: 'StatusContext', context: 'external/check', state: 'SUCCESS', targetUrl: 'https://example.com/s/2' },
+          { __typename: 'CheckRun', name: 'real-failure', conclusion: 'FAILURE', detailsUrl: 'https://example.com/run/3' },
+        ],
+      },
+    };
+    assert.deepEqual(failedChecks(rollup), [
+      { name: 'real-failure', url: 'https://example.com/run/3' },
+    ]);
+  });
+});
+
+describe('normalize and needsReReview', () => {
+  it('normalizes GraphQL PR node and computes needsReReview', () => {
+    const node = {
+      id: 'PR_1',
+      url: 'https://example.com/acme/web-app/pull/10',
+      number: 10,
+      title: 'Improve caching',
+      isDraft: false,
+      createdAt: '2026-01-01T10:00:00Z',
+      updatedAt: '2026-01-02T10:00:00Z',
+      additions: 50,
+      deletions: 10,
+      repository: { nameWithOwner: 'acme/web-app' },
+      author: { __typename: 'User', login: 'alice', avatarUrl: null },
+      reviewDecision: 'CHANGES_REQUESTED',
+      commits: {
+        nodes: [{ commit: { oid: 'new-sha', committedDate: '2026-01-02T09:00:00Z', statusCheckRollup: { state: 'SUCCESS', contexts: { nodes: [] } } } }],
+      },
+      latestReviews: {
+        nodes: [{ author: { login: 'bob' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-01-01T12:00:00Z', commit: { oid: 'old-sha' } }],
+      },
+      timelineItems: {
+        nodes: [{ createdAt: '2026-01-01T11:00:00Z', requestedReviewer: { login: 'bob' } }],
+      },
+    };
+
+    const p = normalize(node, 'bob');
+    assert.equal(p.repo, 'acme/web-app');
+    assert.equal(p.author, 'alice');
+    assert.equal(p.isBot, false);
+    assert.equal(p.requestedAt, '2026-01-01T11:00:00Z');
+    assert.equal(needsReReview(p), true);
+
+    p.myReview.oid = 'new-sha';
+    assert.equal(needsReReview(p), false);
+  });
+});
+
+describe('gh typed errors', () => {
+  it('classifies gh-missing, gh-auth, and gh-failed errors', () => {
+    const missing = classifyGhError(Object.assign(new Error('spawn gh ENOENT'), { code: 'ENOENT' }));
+    assert.equal(missing.code, 'gh-missing');
+
+    const auth = classifyGhError(new Error('exit 1'), 'To get started with GitHub CLI, please run: gh auth login');
+    assert.equal(auth.code, 'gh-auth');
+
+    const failed = classifyGhError(new Error('exit 1'), 'HTTP 502: Bad Gateway');
+    assert.equal(failed.code, 'gh-failed');
+  });
+
+  it('rejects runGh with typed GhError when exec fails', async () => {
+    const fakeExec = (_cmd, _args, _opts, cb) => {
+      cb(Object.assign(new Error('not found'), { code: 'ENOENT' }), '', '');
+      return { stdin: { end() {} } };
+    };
+    await assert.rejects(
+      () => runGh({ query: '{ viewer { login } }' }, { exec: fakeExec }),
+      (err) => err.code === 'gh-missing',
+    );
+  });
+});

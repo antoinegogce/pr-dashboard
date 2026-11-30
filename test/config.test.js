@@ -1,0 +1,110 @@
+'use strict';
+
+const { describe, it } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { loadConfig, detectLang, DEFAULTS } = require('../lib/config');
+
+function makeTempConfig(content) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-cfg-'));
+  const file = path.join(dir, 'config.json');
+  if (content !== undefined) {
+    fs.writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content), 'utf8');
+  }
+  return { dir, file, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+describe('config', () => {
+  it('uses defaults when no config file, env, or flags are set', () => {
+    const tmp = makeTempConfig(undefined);
+    try {
+      const { config, warnings } = loadConfig({ env: { PRD_CONFIG: tmp.file, LANG: 'en_US.UTF-8' } });
+      assert.deepEqual(warnings, []);
+      assert.deepEqual(config, { ...DEFAULTS, lang: 'en' });
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('applies priority order: defaults < config.json < PRD_* env < CLI flags', () => {
+    const tmp = makeTempConfig({
+      port: 5000,
+      pollSeconds: 120,
+      staleDays: 5,
+      notify: false,
+      filter: 'org:acme',
+      lang: 'fr',
+    });
+    try {
+      const { config, warnings } = loadConfig({
+        env: {
+          PRD_CONFIG: tmp.file,
+          PRD_PORT: '6000',
+          PRD_POLL_SECONDS: '90',
+          PRD_NOTIFY: 'true',
+          PRD_LANG: 'en',
+        },
+        flags: { port: '7000' },
+      });
+      assert.deepEqual(warnings, []);
+      assert.equal(config.port, 7000);       // CLI flag wins over env and file
+      assert.equal(config.pollSeconds, 90);  // env wins over file
+      assert.equal(config.staleDays, 5);     // file wins over default
+      assert.equal(config.notify, true);     // env wins over file
+      assert.equal(config.filter, 'org:acme');
+      assert.equal(config.lang, 'en');       // env wins over file
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('warns on unknown settings, invalid values, and falls back safely', () => {
+    const tmp = makeTempConfig({
+      port: 99999,
+      pollSeconds: 2,
+      staleDays: true,
+      notify: 'maybe',
+      lang: 'de',
+      extraKey: 123,
+    });
+    try {
+      const { config, warnings } = loadConfig({ env: { PRD_CONFIG: tmp.file, LANG: 'fr_FR.UTF-8' } });
+      assert.equal(config.port, DEFAULTS.port);
+      assert.equal(config.pollSeconds, DEFAULTS.pollSeconds);
+      assert.equal(config.staleDays, DEFAULTS.staleDays);
+      assert.equal(config.notify, true);
+      assert.equal(config.lang, 'fr');
+      assert.equal(warnings.length, 6);
+      assert.ok(warnings.some((w) => w.includes('Unknown setting "extraKey"')));
+      assert.ok(warnings.some((w) => w.includes('Unsupported "lang"')));
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('warns and ignores invalid or non-object JSON config files', () => {
+    const badJson = makeTempConfig('{ broken json');
+    const arrayJson = makeTempConfig('[1, 2, 3]');
+    try {
+      const r1 = loadConfig({ env: { PRD_CONFIG: badJson.file, LANG: 'en_US.UTF-8' } });
+      assert.equal(r1.config.port, DEFAULTS.port);
+      assert.equal(r1.warnings.length, 1);
+
+      const r2 = loadConfig({ env: { PRD_CONFIG: arrayJson.file, LANG: 'en_US.UTF-8' } });
+      assert.equal(r2.config.port, DEFAULTS.port);
+      assert.equal(r2.warnings.length, 1);
+    } finally {
+      badJson.cleanup();
+      arrayJson.cleanup();
+    }
+  });
+
+  it('detects French and English locales from environment variables', () => {
+    assert.equal(detectLang({ LC_ALL: 'fr_FR.UTF-8' }), 'fr');
+    assert.equal(detectLang({ LANG: 'fr_CA.UTF-8' }), 'fr');
+    assert.equal(detectLang({ LC_ALL: 'en_US.UTF-8', LANG: 'fr_FR.UTF-8' }), 'en');
+    assert.equal(detectLang({ LANG: 'de_DE.UTF-8' }), 'en');
+  });
+});
