@@ -74,6 +74,7 @@ describe('HTTP server hardening', () => {
         }
         return { ok: true, action };
       },
+      runUpdate: async () => ({ ok: true, restarting: true, previousPid: process.pid }),
       logger: { error() {} },
     });
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -258,6 +259,26 @@ describe('HTTP server hardening', () => {
     });
     assert.equal(ok.status, 200);
     assert.deepEqual(JSON.parse(ok.body), { ok: true, action: 'open-ide' });
+  });
+
+  it('protects POST /api/update against CSRF and returns update result on same-origin', async () => {
+    const foreign = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/update',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(foreign.status, 403);
+
+    const ok = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/update',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin' },
+    });
+    assert.equal(ok.status, 200);
+    assert.equal(JSON.parse(ok.body).ok, true);
+    assert.equal(JSON.parse(ok.body).restarting, true);
   });
 
   it('returns 404 for non-whitelisted paths and traversal attempts', async () => {

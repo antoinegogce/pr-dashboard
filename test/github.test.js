@@ -47,6 +47,17 @@ describe('analyze', () => {
     );
   });
 
+  it('classifies ready without mergeState when approved and CI is green or absent (following PRs)', () => {
+    assert.deepEqual(
+      analyze({ isDraft: false, ci: 'SUCCESS', mergeable: null, reviewDecision: 'APPROVED', mergeState: null }),
+      { category: 'ready', reasons: [] },
+    );
+    assert.deepEqual(
+      analyze({ isDraft: false, ci: 'PENDING', mergeable: null, reviewDecision: 'APPROVED', mergeState: null }),
+      { category: 'waiting', reasons: [] },
+    );
+  });
+
   it('classifies waiting when blocked without fix reasons', () => {
     assert.deepEqual(
       analyze({ isDraft: false, ci: 'PENDING', mergeable: 'MERGEABLE', reviewDecision: 'REVIEW_REQUIRED', mergeState: 'BLOCKED' }),
@@ -200,6 +211,22 @@ describe('gh typed errors', () => {
       (err) => err.code === 'gh-missing',
     );
   });
+
+  it('retries runGh once on transient HTTP 502 errors', async () => {
+    let calls = 0;
+    const flakyExec = (_cmd, _args, _opts, cb) => {
+      calls += 1;
+      if (calls === 1) {
+        cb(new Error('exit 1'), '', 'gh: HTTP 502');
+      } else {
+        cb(null, JSON.stringify({ data: { viewer: { login: 'alex' } } }), '');
+      }
+      return { stdin: { end() {} } };
+    };
+    const res = await runGh({ query: '{ viewer { login } }' }, { exec: flakyExec, retryDelayMs: 5 });
+    assert.equal(calls, 2);
+    assert.equal(res.data.viewer.login, 'alex');
+  });
 });
 
 describe('fetchDashboardData following query', () => {
@@ -236,6 +263,8 @@ describe('fetchDashboardData following query', () => {
       repository: { nameWithOwner: 'acme/web-app' },
       author: { __typename: 'User', login: 'alice', avatarUrl: null },
       reviewDecision: 'APPROVED',
+      mergeable: 'MERGEABLE',
+      mergeStateStatus: 'CLEAN',
       commits: { nodes: [] },
       reviewThreads: { nodes: [{ isResolved: false }] },
       reviewRequests: { nodes: [{ requestedReviewer: { login: 'alex' } }] },
@@ -255,6 +284,7 @@ describe('fetchDashboardData following query', () => {
     assert.equal(res.review.length, 1);
     assert.equal(res.followingPrs.length, 1);
     assert.equal(res.followingPrs[0].url, prNode.url);
+    assert.equal(res.followingPrs[0].category, 'ready');
     assert.equal(res.followingPrs[0].unresolved, 1);
     assert.deepEqual(res.followingPrs[0].reviewers, ['alex']);
   });

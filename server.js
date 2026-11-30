@@ -17,6 +17,7 @@ const { createServer, APP_ID } = require('./lib/http');
 const { createNotifier } = require('./lib/notify');
 const { installAutostart, uninstallAutostart } = require('./lib/autostart');
 const { runDoctor, formatDoctor } = require('./lib/doctor');
+const { createUpdater, checkForUpdate, applyUpdate } = require('./lib/updater');
 
 const USAGE = `Usage: pr-dashboard [command] [options]
 
@@ -25,6 +26,7 @@ Commands:
   background            Start the dashboard detached in the background
   stop                  Stop the running background dashboard
   status                Check whether the dashboard is running
+  update                Pull latest commits (--ff-only) and restart if running
   demo                  Run with generic demo data (no gh calls or notifications)
   doctor                Verify Node, gh, scopes, notifications, auto-start, and config
   test-notify           Send a test desktop notification
@@ -88,19 +90,79 @@ function printWarnings(warnings) {
   for (const w of warnings) console.warn(`[config] ${w}`);
 }
 
-function startServer(config, { demo = false, configFile = null } = {}) {
+function spawnDetachedServer(flags = {}) {
+  const dataDir = process.env.PRD_HOME || DATA_DIR;
+  const logFile = process.env.PRD_HOME ? path.join(dataDir, 'dashboard.log') : LOG_FILE;
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+
+  const childArgs = [__filename, 'start'];
+  if (flags.port) childArgs.push('--port', String(flags.port));
+  if (flags.lang) childArgs.push('--lang', String(flags.lang));
+
+  const out = fs.openSync(logFile, 'w', 0o600);
+  const child = spawn(process.execPath, childArgs, {
+    cwd: __dirname,
+    detached: true,
+    windowsHide: true,
+    stdio: ['ignore', out, out],
+  });
+  child.unref();
+  fs.closeSync(out);
+  return { child, logFile };
+}
+
+function startServer(config, { demo = false, configFile = null, flags = {} } = {}) {
   const dashboard = demo ? createDemoDashboard(config) : createDashboard(config, { configFile });
-  const server = createServer({
+  const updater = demo
+    ? null
+    : createUpdater({
+      repoDir: __dirname,
+      onUpdate: (info) => dashboard.setUpdateInfo(info),
+    });
+
+  let restarting = false;
+  let server;
+
+  function scheduleRestart() {
+    if (restarting) return;
+    restarting = true;
+    setTimeout(() => {
+      dashboard.stop();
+      updater?.stop();
+      let spawned = false;
+      const launchNext = () => {
+        if (spawned) return;
+        spawned = true;
+        spawnDetachedServer(flags);
+        process.exit(0);
+      };
+      server.close(launchNext);
+      server.closeAllConnections?.();
+      setTimeout(launchNext, 1500).unref();
+    }, 150).unref();
+  }
+
+  const runUpdate = demo
+    ? dashboard.runUpdate
+    : async () => {
+      const res = await updater.apply();
+      scheduleRestart();
+      return { ...res, restarting: true, previousPid: process.pid };
+    };
+
+  server = createServer({
     port: config.port,
     version: pkg.version,
     getState: dashboard.getState,
     refresh: dashboard.poll,
     updateFollowing: dashboard.updateFollowing,
     runAction: dashboard.runAction,
+    runUpdate,
   });
 
   const shutdown = () => {
     dashboard.stop();
+    updater?.stop();
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 2000).unref();
   };
@@ -126,6 +188,7 @@ function startServer(config, { demo = false, configFile = null } = {}) {
       const extra = config.filter ? `, filter "${config.filter}"` : '';
       console.log(`PR Dashboard: ${url} (polling every ${config.pollSeconds}s${extra})`);
       dashboard.start();
+      updater.start();
     }
   });
 }
@@ -141,23 +204,7 @@ async function cmdBackground(config, flags) {
     return 1;
   }
 
-  const dataDir = process.env.PRD_HOME || DATA_DIR;
-  const logFile = process.env.PRD_HOME ? path.join(dataDir, 'dashboard.log') : LOG_FILE;
-  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-
-  const childArgs = [__filename, 'start'];
-  if (flags.port) childArgs.push('--port', String(flags.port));
-  if (flags.lang) childArgs.push('--lang', String(flags.lang));
-
-  const out = fs.openSync(logFile, 'w', 0o600);
-  const child = spawn(process.execPath, childArgs, {
-    cwd: __dirname,
-    detached: true,
-    windowsHide: true,
-    stdio: ['ignore', out, out],
-  });
-  child.unref();
-  fs.closeSync(out);
+  const { child, logFile } = spawnDetachedServer(flags);
 
   // Wait briefly so the user gets immediate confirmation that the server is listening.
   for (let i = 0; i < 20; i++) {
@@ -216,6 +263,36 @@ async function cmdStatus(config) {
   }
   console.log(`PR Dashboard is not running on port ${config.port}.`);
   return 1;
+}
+
+async function cmdUpdate(config, flags) {
+  const info = await checkForUpdate({ repoDir: __dirname });
+  if (!info.supported) {
+    console.error('Automatic updates require running PR Dashboard from a git clone with an upstream branch.');
+    return 1;
+  }
+  if (!info.available) {
+    console.log(`PR Dashboard is already up to date (${info.branch} @ ${info.currentSha}).`);
+    return 0;
+  }
+  if (info.dirty) {
+    console.error('Local uncommitted changes detected. Commit, stash, or run "git pull" manually.');
+    return 1;
+  }
+  try {
+    const res = await applyUpdate({ repoDir: __dirname });
+    console.log(`Updated PR Dashboard to ${res.currentSha} (${info.behind} commit(s) pulled).`);
+  } catch (e) {
+    console.error(e.message);
+    return 1;
+  }
+  const health = await checkHealth(config.port);
+  if (health.running && health.isSelf) {
+    const stopCode = await cmdStop(config);
+    if (stopCode !== 0) return stopCode;
+    return cmdBackground(config, flags);
+  }
+  return 0;
 }
 
 async function cmdTestNotify(config) {
@@ -290,11 +367,11 @@ async function main(argv = process.argv.slice(2)) {
   switch (command) {
     case 'start':
       printWarnings(warnings);
-      startServer(config, { demo: false, configFile });
+      startServer(config, { demo: false, configFile, flags });
       return null; // keeps running
     case 'demo':
       printWarnings(warnings);
-      startServer(config, { demo: true, configFile });
+      startServer(config, { demo: true, configFile, flags });
       return null; // keeps running
     case 'background':
       printWarnings(warnings);
@@ -303,6 +380,9 @@ async function main(argv = process.argv.slice(2)) {
       return cmdStop(config);
     case 'status':
       return cmdStatus(config);
+    case 'update':
+      printWarnings(warnings);
+      return cmdUpdate(config, flags);
     case 'doctor': {
       const report = runDoctor({ flags });
       console.log(formatDoctor(report));

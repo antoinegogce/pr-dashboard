@@ -38,6 +38,15 @@ button:disabled { opacity: .6; cursor: progress; }
   width: 28px; height: 28px; padding: 0; color: var(--muted);
 }
 .icon-btn:hover { color: var(--text); }
+.update-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 600; padding: 4px 10px;
+  border-color: var(--blue); background: var(--fresh); color: var(--blue);
+}
+.update-btn:hover:not(:disabled) { border-color: var(--blue); filter: brightness(0.95); }
+.update-btn.dirty { border-color: var(--amber); color: var(--amber); background: var(--bg); cursor: not-allowed; }
+.update-btn[hidden] { display: none; }
+.following-empty { grid-column: 1 / -1; }
 main { padding: 20px 24px 40px; max-width: 1600px; margin: 0 auto; }
 .error {
   border: 1px solid var(--red); color: var(--red); background: var(--panel);

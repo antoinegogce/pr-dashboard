@@ -12,7 +12,8 @@ A lightweight, local GitHub pull request and review dashboard powered by the [`g
 - **Review queue**: PRs waiting on your review (oldest first, highlighting overdue requests) with bot PRs folded into a separate collapsible section.
 - **Re-reviews**: PRs you already reviewed that received new commits since your last review, prioritizing ones where you requested changes.
 - **Your PRs in 4 columns**: *Ready to merge*, *Needs attention* (failing CI jobs with direct log links, merge conflicts, changes requested, branch behind), *Waiting* (flags idle PRs and includes a compact copy-link button), and *Drafts*.
-- **Follow teammates**: optional collapsible *Following* section (collapsed by default) to keep an eye on teammates' open PRs, CI status, and review state — manage `@username` handles directly from the UI (click a handle to filter by teammate) or in config.
+- **Follow teammates**: optional collapsible *Following* section (collapsed by default) organized into the same 4 status columns as *My PRs* (*Ready to merge*, *Needs attention*, *Waiting*, *Drafts*) — manage `@username` handles directly from the UI (click a handle to filter by teammate) or in config.
+- **Built-in update check**: checks on startup (and every 6 hours) if new commits are available on your tracked git branch, showing an **Update** button in the header that runs `git pull --ff-only` (refusing if local uncommitted changes exist) and restarts the dashboard automatically.
 - **Quick repository filter & shortcuts**: clickable repository chips when PRs span multiple repos (`Esc` resets active filters, `R` refreshes immediately), plus an Auto / Light / Dark theme toggle and GitHub API quota tooltip in the header.
 - **Optional local actions (opt-in)**: open a PR's local clone directly in your IDE (`cursor`, `code`, JetBrains, `zed`, `subl`) or launch an interactive **Claude Code** terminal session to review a teammate's PR or fix CI/comments on your own PR. Disabled by default until configured.
 - **Status favicon**: dynamically updates the browser tab icon (red = needs attention, blue = review requested, green = ready to merge, gray = all clear) so status stays visible on pinned tabs.
@@ -71,6 +72,7 @@ You can run commands via `node server.js <command>` or `npm run <script>` (or `p
 | `background` | Start the dashboard detached in the background (logs to `~/.pr-dashboard/dashboard.log`) |
 | `stop` | Stop the running dashboard (verified via `/api/health`) |
 | `status` | Check whether the dashboard is running |
+| `update` | Pull latest commits (`git pull --ff-only`) and restart if running |
 | `demo` | Serve generic sample data without calling `gh` or sending notifications |
 | `doctor` | Check Node version, `gh`, auth scopes, notification tool, auto-start, and config |
 | `test-notify` | Send a test desktop notification |
@@ -168,7 +170,7 @@ node server.js test-notify
 - **No credential handling**: PR Dashboard never reads, stores, or passes GitHub tokens. All GitHub API requests go through your existing `gh` CLI session.
 - **Zero dependencies**: no third-party npm packages are installed or loaded at runtime.
 - **Localhost only**: the HTTP server binds strictly to `127.0.0.1`.
-- **Hardened HTTP**: enforces a strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a static file allowlist, `Host` header validation against DNS rebinding, and `Origin` / `Sec-Fetch-Site` validation on `POST /api/refresh`, `POST /api/following`, and `POST /api/action`.
+- **Hardened HTTP**: enforces a strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a static file allowlist, `Host` header validation against DNS rebinding, and `Origin` / `Sec-Fetch-Site` validation on `POST /api/refresh`, `POST /api/following`, `POST /api/action`, and `POST /api/update`.
 - **Safe opt-in local actions**: IDE and Claude Code launchers are disabled by default, allowlist executable names (`lib/actions.js`), only act on PRs present in the current dashboard state, never expose local filesystem paths to the browser API, pass prompts via `0600` temp files (zero shell interpolation, untrusted PR titles omitted), and always launch Claude interactively without skipping permission checks.
 - **Safe process control**: `stop` and `status` verify the target via `GET /api/health` (`app === "pr-dashboard"`) before signaling the PID.
 - **Local data only**: PR state is kept in memory; the only files written are `~/.pr-dashboard/dashboard.log`, optional `~/.pr-dashboard/config.json`, and temporary `0600` prompt files under `~/.pr-dashboard/prompts/` when Claude actions are used.

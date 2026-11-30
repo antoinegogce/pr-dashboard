@@ -45,6 +45,15 @@ const UI = {
     claudeFix: 'Fix',
     claudeFixTitle: 'Open Claude Code to fix this PR',
     actionLaunched: 'Launched',
+    updateLabel: (n) => `Update (${n})`,
+    updating: 'Updating…',
+    restarting: 'Restarting…',
+    updateDirtyTitle: (n) => `${n} new commit(s) available, but local uncommitted changes were detected — run git pull manually.`,
+    updateTooltip: (n, commits) => {
+      const header = `${n} new commit${n > 1 ? 's' : ''} available — click to pull and restart`;
+      if (!commits?.length) return header;
+      return `${header}\n\n${commits.map((c) => `${c.sha ? `${c.sha} ` : ''}${c.subject}`).join('\n')}`;
+    },
     columns: {
       ready: 'Ready to merge',
       fix: 'Needs attention',
@@ -123,6 +132,15 @@ const UI = {
     claudeFix: 'Fix',
     claudeFixTitle: 'Lancer Claude Code pour corriger cette PR',
     actionLaunched: 'Lancé',
+    updateLabel: (n) => `Mettre à jour (${n})`,
+    updating: 'Mise à jour…',
+    restarting: 'Redémarrage…',
+    updateDirtyTitle: (n) => `${n} nouveau(x) commit(s) disponible(s), mais des modifications locales non commitées sont présentes — fais git pull manuellement.`,
+    updateTooltip: (n, commits) => {
+      const header = `${n} nouveau${n > 1 ? 'x' : ''} commit${n > 1 ? 's' : ''} disponible${n > 1 ? 's' : ''} — cliquer pour mettre à jour et redémarrer`;
+      if (!commits?.length) return header;
+      return `${header}\n\n${commits.map((c) => `${c.sha ? `${c.sha} ` : ''}${c.subject}`).join('\n')}`;
+    },
     columns: {
       ready: 'Prêtes à merger',
       fix: 'À traiter',
@@ -190,6 +208,7 @@ let selectedFollowUser = null;
 let lastState = null;
 let requestSeq = 0;
 let mutatingFollowing = false;
+let updatingApp = false;
 
 function loadStoredTheme() {
   try {
@@ -307,6 +326,10 @@ const ideIcon = () => svgIcon([
 
 const sparkleIcon = () => svgIcon([
   ['path', { d: 'M8 2.2 9.4 6.6 13.8 8 9.4 9.4 8 13.8 6.6 9.4 2.2 8 6.6 6.6Z' }],
+]);
+
+const updateIcon = () => svgIcon([
+  ['path', { d: 'M8 12.5V3.5M4.5 7 8 3.5 11.5 7' }],
 ]);
 
 const themeIcons = {
@@ -535,30 +558,52 @@ function reReviewCard(p, fresh, t, caps) {
   );
 }
 
-function followingAccent(p) {
-  if (p.isDraft) return 'gray';
-  if (p.ci === 'FAILURE' || p.ci === 'ERROR' || p.reviewDecision === 'CHANGES_REQUESTED') return 'red';
-  if (p.reviewDecision === 'APPROVED' && (p.ci === 'SUCCESS' || p.ci === null)) return 'green';
-  return 'amber';
+function followingCategory(p) {
+  if (p.category) return p.category;
+  if (p.isDraft) return 'draft';
+  if (p.ci === 'FAILURE' || p.ci === 'ERROR' || p.mergeable === 'CONFLICTING'
+    || p.reviewDecision === 'CHANGES_REQUESTED' || p.mergeState === 'BEHIND') return 'fix';
+  if (p.mergeState === 'CLEAN' || p.mergeState === 'HAS_HOOKS') return 'ready';
+  return 'waiting';
 }
 
-function followingCard(p, fresh, t, caps) {
-  return card(p, fresh, followingAccent(p),
+function followingCard(p, fresh, accent, staleDays, t, caps) {
+  const idle = days(p.updatedAt);
+  const category = followingCategory(p);
+  return card(p, fresh, accent,
     avatarEl(p.author, p.authorAvatar),
     h('div', { class: 'body' },
       cardHeader(p, t, caps),
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.followingBy(p.author, ago(p.updatedAt, t))),
       h('div', { class: 'badges' },
-        p.isDraft && badge('neutral', t.draft),
         ciBadges(p, t),
         reviewBadge(p.reviewDecision, t),
+        p.mergeable === 'CONFLICTING' && badge('ko', t.conflicts),
+        p.mergeState === 'BEHIND' && badge('warn', t.behind),
         p.unresolved > 0 && badge('warn', t.unresolved(p.unresolved)),
+        category === 'waiting' && idle >= staleDays && badge('ko', t.idle(idle)),
         p.reviewers?.length > 0 && badge('neutral', t.waitingOn(p.reviewers.join(', '))),
         badge('neutral', `+${p.additions} −${p.deletions}`),
       ),
     ),
   );
+}
+
+function renderUpdateButton(update, t) {
+  const btn = document.getElementById('update-btn');
+  if (!btn || updatingApp) return;
+  if (!update || !update.available || !update.behind) {
+    btn.hidden = true;
+    return;
+  }
+  btn.hidden = false;
+  btn.disabled = Boolean(update.dirty);
+  btn.classList.toggle('dirty', Boolean(update.dirty));
+  btn.replaceChildren(updateIcon(), t.updateLabel(update.behind));
+  btn.title = update.dirty
+    ? t.updateDirtyTitle(update.behind)
+    : t.updateTooltip(update.behind, update.commits);
 }
 
 function pickFavicon({ error, mine, review, reReview }) {
@@ -722,6 +767,7 @@ function render(s) {
   updatedEl.title = typeof rem === 'number'
     ? t.quotaTooltip(rem.toLocaleString(t.locale), cost ?? 0)
     : '';
+  renderUpdateButton(s.update, t);
 
   // Global tab title and favicon always reflect all repos (independent of quick filter).
   const allReview = s.review || [];
@@ -824,9 +870,18 @@ function render(s) {
   const followingEmpty = !followedUsers.length
     ? t.followingEmptyUsers
     : (selectedFollowUser ? t.followingEmptyUser(selectedFollowUser) : t.followingEmptyPrs);
-  document.getElementById('following').replaceChildren(
-    ...(visibleFollowingPrs.length ? visibleFollowingPrs.map((p) => followingCard(p, fresh, t, caps)) : emptyMsg(followingEmpty)),
-  );
+  const followingEl = document.getElementById('following');
+  if (!followedUsers.length || !visibleFollowingPrs.length) {
+    followingEl.replaceChildren(h('div', { class: 'empty following-empty' }, followingEmpty));
+  } else {
+    followingEl.replaceChildren(...COLUMNS.map((c) => {
+      const items = visibleFollowingPrs.filter((p) => followingCategory(p) === c.id);
+      return h('div', { class: 'col' },
+        h('h3', null, h('span', { class: `dot ${c.cls}` }), t.columns[c.id], h('span', { class: 'count' }, items.length)),
+        items.length ? items.map((p) => followingCard(p, fresh, c.accent, staleDays, t, caps)) : h('div', { class: 'empty' }, '—'),
+      );
+    }));
+  }
 
   document.getElementById('activity').replaceChildren(
     ...(filteredEvents.length
@@ -851,6 +906,7 @@ async function submitFollow() {
 }
 
 async function load(method = 'GET') {
+  if (updatingApp) return;
   if (method === 'GET' && mutatingFollowing) return;
   const seq = ++requestSeq;
   const url = method === 'POST' ? '/api/refresh' : '/api/state';
@@ -858,14 +914,58 @@ async function load(method = 'GET') {
     const res = await fetch(url, { method });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    if (seq === requestSeq) render(data);
+    if (seq === requestSeq && !updatingApp) render(data);
   } catch (e) {
-    if (seq !== requestSeq) return;
+    if (seq !== requestSeq || updatingApp) return;
     const t = ui(currentLang);
     const err = document.getElementById('error');
     err.hidden = false;
     err.textContent = t.unreachable(e.message);
     updateFavicon('/favicon-alert.svg');
+  }
+}
+
+async function waitForRestartAndReload(previousPid) {
+  const deadline = Date.now() + 20_000;
+  let sawDown = false;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      const res = await fetch('/api/health', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (sawDown || (previousPid && data.pid && data.pid !== previousPid)) {
+          window.location.reload();
+          return;
+        }
+      }
+    } catch {
+      sawDown = true;
+    }
+  }
+  window.location.reload();
+}
+
+async function triggerUpdate() {
+  const btn = document.getElementById('update-btn');
+  if (!btn || btn.disabled || updatingApp) return;
+  const t = ui(currentLang);
+  updatingApp = true;
+  btn.disabled = true;
+  btn.replaceChildren(updateIcon(), t.updating);
+  try {
+    const res = await fetch('/api/update', { method: 'POST' });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
+    btn.replaceChildren(updateIcon(), t.restarting);
+    await waitForRestartAndReload(payload.previousPid);
+  } catch (e) {
+    updatingApp = false;
+    btn.disabled = false;
+    const err = document.getElementById('error');
+    err.hidden = false;
+    err.textContent = e.message;
+    if (lastState) renderUpdateButton(lastState.update, ui(currentLang));
   }
 }
 
@@ -878,6 +978,7 @@ async function triggerRefresh() {
 }
 
 document.getElementById('refresh').addEventListener('click', triggerRefresh);
+document.getElementById('update-btn').addEventListener('click', triggerUpdate);
 
 document.getElementById('theme-toggle').addEventListener('click', () => {
   const next = THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length];
