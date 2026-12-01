@@ -142,6 +142,13 @@ function startServer(config, { demo = false, configFile = null, flags = {} } = {
     }, 150).unref();
   }
 
+  const checkUpdate = demo
+    ? async () => ({ update: dashboard.getState().update, state: dashboard.getState() })
+    : async () => {
+      const update = await updater.check();
+      return { update, state: dashboard.getState() };
+    };
+
   const runUpdate = demo
     ? dashboard.runUpdate
     : async () => {
@@ -159,6 +166,7 @@ function startServer(config, { demo = false, configFile = null, flags = {} } = {
     refresh: dashboard.poll,
     updateFollowing: dashboard.updateFollowing,
     runAction: dashboard.runAction,
+    checkUpdate,
     runUpdate,
   });
 

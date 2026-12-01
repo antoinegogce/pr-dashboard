@@ -71,6 +71,14 @@ const UI = {
       ? `${n} local git repositor${n > 1 ? 'ies' : 'y'} detected.`
       : 'No local repositories detected yet (e.g. ~/dev).'),
     settingsDemoNote: 'Demo mode: settings are read-only and will not modify your local config.',
+    settingsUpdates: 'Updates',
+    settingsUpdateCheck: 'Check for updates',
+    settingsUpdateChecking: 'Checking…',
+    settingsUpdateUpToDate: 'Up to date.',
+    settingsUpdateAvailable: (n) => `${n} new commit${n > 1 ? 's' : ''} available.`,
+    settingsUpdateDirty: (n) => `${n} new commit${n > 1 ? 's' : ''} available, but local uncommitted changes block auto-update.`,
+    settingsUpdateUnsupported: 'Git updates are unavailable (not a git clone with upstream, or demo mode).',
+    settingsUpdateApply: 'Update now',
     settingsCancel: 'Cancel',
     settingsSave: 'Save',
     settingsSaving: 'Saving…',
@@ -179,6 +187,14 @@ const UI = {
       ? `${n} dépôt${n > 1 ? 's' : ''} git local${n > 1 ? 'aux' : ''} détecté${n > 1 ? 's' : ''}.`
       : 'Aucun dépôt local détecté pour l’instant (ex. ~/dev).'),
     settingsDemoNote: 'Mode démo : paramètres en lecture seule (aucune modification sur disque).',
+    settingsUpdates: 'Mises à jour',
+    settingsUpdateCheck: 'Vérifier',
+    settingsUpdateChecking: 'Vérification…',
+    settingsUpdateUpToDate: 'À jour.',
+    settingsUpdateAvailable: (n) => `${n} nouveau${n > 1 ? 'x' : ''} commit${n > 1 ? 's' : ''} disponible${n > 1 ? 's' : ''}.`,
+    settingsUpdateDirty: (n) => `${n} nouveau${n > 1 ? 'x' : ''} commit${n > 1 ? 's' : ''} dispo, mais des modifications locales non commitées bloquent la mise à jour auto.`,
+    settingsUpdateUnsupported: 'Mises à jour git indisponibles (hors dépôt git suivi ou mode démo).',
+    settingsUpdateApply: 'Mettre à jour',
     settingsCancel: 'Annuler',
     settingsSave: 'Enregistrer',
     settingsSaving: 'Enregistrement…',
@@ -997,25 +1013,46 @@ async function waitForRestartAndReload(previousPid) {
 }
 
 async function triggerUpdate() {
-  const btn = document.getElementById('update-btn');
-  if (!btn || btn.disabled || updatingApp) return;
+  const headerBtn = document.getElementById('update-btn');
+  const modalBtn = document.getElementById('settings-update-apply');
+  const checkBtn = document.getElementById('settings-update-check');
+  if (updatingApp) return;
+  if (lastState?.update?.dirty) return;
   const t = ui(currentLang);
   updatingApp = true;
-  btn.disabled = true;
-  btn.replaceChildren(updateIcon(), t.updating);
+  if (headerBtn) {
+    headerBtn.disabled = true;
+    headerBtn.replaceChildren(updateIcon(), t.updating);
+  }
+  if (modalBtn) {
+    modalBtn.disabled = true;
+    modalBtn.replaceChildren(updateIcon(), t.updating);
+  }
+  if (checkBtn) checkBtn.disabled = true;
   try {
     const res = await fetch('/api/update', { method: 'POST' });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
-    btn.replaceChildren(updateIcon(), t.restarting);
+    if (headerBtn) headerBtn.replaceChildren(updateIcon(), t.restarting);
+    if (modalBtn) modalBtn.replaceChildren(updateIcon(), t.restarting);
     await waitForRestartAndReload(payload.previousPid);
   } catch (e) {
     updatingApp = false;
-    btn.disabled = false;
-    const err = document.getElementById('error');
-    err.hidden = false;
-    err.textContent = e.message;
-    if (lastState) renderUpdateButton(lastState.update, ui(currentLang));
+    if (headerBtn) headerBtn.disabled = false;
+    if (modalBtn) modalBtn.disabled = false;
+    if (checkBtn) checkBtn.disabled = false;
+    const dialog = document.getElementById('settings-dialog');
+    const targetErr = dialog?.open
+      ? document.getElementById('settings-error')
+      : document.getElementById('error');
+    if (targetErr) {
+      targetErr.hidden = false;
+      targetErr.textContent = e.message;
+    }
+    if (lastState) {
+      renderUpdateButton(lastState.update, ui(currentLang));
+      renderSettingsUpdate(lastState.update, settingsAppVersion, settingsIsDemo, ui(currentLang));
+    }
   }
 }
 
@@ -1029,6 +1066,83 @@ async function triggerRefresh() {
 
 document.getElementById('refresh').addEventListener('click', triggerRefresh);
 document.getElementById('update-btn').addEventListener('click', triggerUpdate);
+
+let settingsAppVersion = '';
+let settingsIsDemo = false;
+
+function renderSettingsUpdate(update, version, isDemo, t) {
+  const verEl = document.getElementById('settings-update-version');
+  const statusEl = document.getElementById('settings-update-status');
+  const commitsEl = document.getElementById('settings-update-commits');
+  const checkBtn = document.getElementById('settings-update-check');
+  const applyBtn = document.getElementById('settings-update-apply');
+  if (!verEl || !statusEl || !commitsEl || !checkBtn || !applyBtn) return;
+
+  const sha = update?.currentSha ? ` (${update.currentSha})` : '';
+  verEl.textContent = version ? `v${version}${sha}` : (update?.currentSha || 'PR Dashboard');
+  statusEl.className = 'settings-update-status';
+  commitsEl.replaceChildren();
+  commitsEl.hidden = true;
+  checkBtn.disabled = Boolean(isDemo || updatingApp);
+  if (!checkBtn.dataset.checking) checkBtn.textContent = t.settingsUpdateCheck;
+
+  if (isDemo || !update?.supported) {
+    statusEl.textContent = t.settingsUpdateUnsupported;
+    applyBtn.hidden = true;
+    return;
+  }
+
+  if (update.available && update.behind > 0) {
+    statusEl.textContent = update.dirty
+      ? t.settingsUpdateDirty(update.behind)
+      : t.settingsUpdateAvailable(update.behind);
+    statusEl.classList.add(update.dirty ? 'dirty' : 'available');
+    if (update.commits?.length) {
+      commitsEl.replaceChildren(
+        ...update.commits.map((c) => h('li', {}, c.sha ? h('code', {}, c.sha) : '', c.subject)),
+      );
+      commitsEl.hidden = false;
+    }
+    applyBtn.hidden = false;
+    applyBtn.disabled = Boolean(update.dirty || updatingApp);
+    applyBtn.classList.toggle('dirty', Boolean(update.dirty));
+    if (!updatingApp) applyBtn.replaceChildren(updateIcon(), t.settingsUpdateApply);
+    return;
+  }
+
+  statusEl.textContent = t.settingsUpdateUpToDate;
+  applyBtn.hidden = true;
+}
+
+async function checkUpdatesNow() {
+  const checkBtn = document.getElementById('settings-update-check');
+  const errEl = document.getElementById('settings-error');
+  if (!checkBtn || checkBtn.disabled || updatingApp) return;
+  const t = ui(currentLang);
+  errEl.hidden = true;
+  checkBtn.disabled = true;
+  checkBtn.dataset.checking = '1';
+  checkBtn.textContent = t.settingsUpdateChecking;
+  try {
+    const res = await fetch('/api/update/check', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (data.state) {
+      lastState = data.state;
+      renderUpdateButton(data.state.update, ui(currentLang));
+    } else if (data.update) {
+      renderUpdateButton(data.update, ui(currentLang));
+    }
+    delete checkBtn.dataset.checking;
+    renderSettingsUpdate(data.update || data.state?.update, settingsAppVersion, settingsIsDemo, ui(currentLang));
+  } catch (e) {
+    delete checkBtn.dataset.checking;
+    checkBtn.disabled = false;
+    checkBtn.textContent = ui(currentLang).settingsUpdateCheck;
+    errEl.hidden = false;
+    errEl.textContent = e.message;
+  }
+}
 
 function applySettingsI18n(t) {
   const btn = document.getElementById('settings-btn');
@@ -1044,6 +1158,7 @@ function applySettingsI18n(t) {
   setText('settings-title', t.settingsTitle);
   setText('settings-general-title', t.settingsGeneral);
   setText('settings-local-title', t.settingsLocal);
+  setText('settings-updates-title', t.settingsUpdates);
   setText('lbl-lang', t.settingsLang);
   setText('opt-lang-auto', t.settingsLangAuto);
   setText('lbl-poll', t.settingsPoll);
@@ -1058,6 +1173,8 @@ function applySettingsI18n(t) {
   if (saveBtn && !saveBtn.disabled) saveBtn.textContent = t.settingsSave;
   const closeBtn = document.getElementById('settings-close');
   if (closeBtn) closeBtn.setAttribute('aria-label', t.settingsClose);
+  const checkBtn = document.getElementById('settings-update-check');
+  if (checkBtn && !checkBtn.dataset.checking) checkBtn.textContent = t.settingsUpdateCheck;
 }
 
 async function openSettings() {
@@ -1089,7 +1206,10 @@ async function openSettings() {
     );
     ideSel.value = cfg.ide || '';
 
+    settingsAppVersion = cfg.version || '';
+    settingsIsDemo = Boolean(cfg.demo);
     document.getElementById('settings-repos-hint').textContent = t.settingsReposHint(cfg.detectedReposCount || 0);
+    renderSettingsUpdate(lastState?.update, settingsAppVersion, settingsIsDemo, t);
     demoNote.hidden = !cfg.demo;
     demoNote.textContent = cfg.demo ? t.settingsDemoNote : '';
     saveBtn.disabled = Boolean(cfg.demo);
@@ -1148,6 +1268,8 @@ async function submitSettings(ev) {
 }
 
 document.getElementById('settings-btn').addEventListener('click', openSettings);
+document.getElementById('settings-update-check').addEventListener('click', checkUpdatesNow);
+document.getElementById('settings-update-apply').addEventListener('click', triggerUpdate);
 document.getElementById('settings-form').addEventListener('submit', submitSettings);
 document.getElementById('settings-close').addEventListener('click', () => document.getElementById('settings-dialog').close());
 document.getElementById('settings-cancel').addEventListener('click', () => document.getElementById('settings-dialog').close());

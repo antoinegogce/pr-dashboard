@@ -74,6 +74,7 @@ describe('HTTP server hardening', () => {
         }
         return { ok: true, action };
       },
+      checkUpdate: async () => ({ update: { supported: true, available: true, behind: 2, dirty: false }, state: { update: { supported: true, available: true, behind: 2, dirty: false } } }),
       runUpdate: async () => ({ ok: true, restarting: true, previousPid: process.pid }),
       getSettings: () => ({ pollSeconds: 120, staleDays: 3, ide: 'cursor', claude: true, reposDirs: ['~/dev'] }),
       updateSettings: async (body) => {
@@ -270,7 +271,24 @@ describe('HTTP server hardening', () => {
     assert.deepEqual(JSON.parse(ok.body), { ok: true, action: 'open-ide' });
   });
 
-  it('protects POST /api/update against CSRF and returns update result on same-origin', async () => {
+  it('protects POST /api/update and POST /api/update/check against CSRF', async () => {
+    const foreignCheck = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/update/check',
+      headers: { Origin: 'https://evil.example' },
+    });
+    assert.equal(foreignCheck.status, 403);
+
+    const okCheck = await request({
+      port,
+      method: 'POST',
+      reqPath: '/api/update/check',
+      headers: { Origin: `http://127.0.0.1:${port}`, 'Sec-Fetch-Site': 'same-origin' },
+    });
+    assert.equal(okCheck.status, 200);
+    assert.equal(JSON.parse(okCheck.body).update.behind, 2);
+
     const foreign = await request({
       port,
       method: 'POST',
@@ -294,6 +312,7 @@ describe('HTTP server hardening', () => {
     const getRes = await request({ port, reqPath: '/api/settings' });
     assert.equal(getRes.status, 200);
     assert.equal(JSON.parse(getRes.body).ide, 'cursor');
+    assert.equal(JSON.parse(getRes.body).version, '0.1.0-test');
 
     const foreign = await request({
       port,

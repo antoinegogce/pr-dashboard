@@ -204,6 +204,22 @@ details.bots summary { cursor: pointer; color: var(--muted); font-size: 12px; ma
 }
 .settings-note[hidden], .settings-error[hidden] { display: none; }
 .settings-error { color: var(--red); font-size: 12px; }
+.settings-update-box {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg);
+}
+.settings-update-info { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1; }
+.settings-update-version { font-size: 12px; font-weight: 600; color: var(--text); }
+.settings-update-status { font-size: 12px; color: var(--muted); }
+.settings-update-status.available { color: var(--blue); font-weight: 500; }
+.settings-update-status.dirty { color: var(--amber); }
+.settings-update-commits {
+  list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px;
+  font-size: 11px; color: var(--muted);
+}
+.settings-update-commits[hidden] { display: none; }
+.settings-update-commits code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: var(--text); margin-right: 4px; }
+.settings-update-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
 .dialog-footer {
   display: flex; justify-content: flex-end; gap: 8px;
   padding: 12px 18px; border-top: 1px solid var(--border); background: var(--bg);
