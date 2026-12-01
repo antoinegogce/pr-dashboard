@@ -316,6 +316,10 @@ async function cmdTestNotify(config) {
 function cmdAutostart(subcommand) {
   if (subcommand === 'install') {
     const res = installAutostart({ scriptPath: __filename, cwd: __dirname });
+    if (res.manual) {
+      console.log(res.instructions);
+      return 0;
+    }
     console.log(`Auto-start installed: ${res.path}`);
     return 0;
   }

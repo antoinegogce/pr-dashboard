@@ -59,7 +59,7 @@ If you hand this repository to an AI agent (Cursor, Claude Code, Codex, etc.) to
    node server.js background
    node server.js status
    ```
-4. Optionally ask the user if they want auto-start on login (`node server.js autostart install`), a notification check (`node server.js test-notify`), or custom settings in `~/.pr-dashboard/config.json` (`filter`, `following`, `port`, `lang`).
+4. Optionally ask the user if they want a notification check (`node server.js test-notify`) or custom settings via the in-app **Settings** modal / `~/.pr-dashboard/config.json` (`filter`, `following`, `port`, `lang`). Do **not** inspect or modify the Windows Startup folder from an agent shell.
 5. Tell the user to open **http://localhost:4747/**.
 
 ### CLI commands
@@ -83,17 +83,18 @@ Pass `--port <port>` (or `-p`) to override the port, and `--lang <en|fr>` (or `-
 
 ## Auto-start on login
 
-```bash
-node server.js autostart install
-```
+- **macOS & Linux**: run:
+  ```bash
+  node server.js autostart install
+  ```
+  This creates `~/Library/LaunchAgents/io.github.pr-dashboard.plist` on macOS (capturing your current `PATH` and `LANG` so Homebrew-installed `gh` is found at login) or `~/.config/autostart/pr-dashboard.desktop` on Linux.
+- **Windows**: scripted shortcut creation via PowerShell / `WScript.Shell` is intentionally omitted so it does not trigger corporate EDR persistence alerts. Either start the dashboard manually with `node server.js background` when needed, or create a shortcut manually:
+  1. Press `Win + R`, type `shell:startup`, and press Enter.
+  2. Right-click → **New → Shortcut**.
+  3. Target: `"<path-to-node.exe>" "<path-to-pr-dashboard>\server.js" background` (running `node server.js autostart install` prints the exact command for your machine without touching the Startup folder).
+  4. Name it `PR Dashboard` and optionally set **Run: Minimized** in its Properties.
 
-What this creates on each OS:
-
-- **Windows**: `PR Dashboard.lnk` in your Startup folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup`).
-- **macOS**: `~/Library/LaunchAgents/io.github.pr-dashboard.plist` capturing your current `PATH` and `LANG` (so Homebrew-installed `gh` is found at login).
-- **Linux**: `~/.config/autostart/pr-dashboard.desktop`.
-
-To remove it:
+To remove an existing auto-start entry (on any OS, including a manually created `PR Dashboard.lnk` on Windows):
 
 ```bash
 node server.js autostart uninstall

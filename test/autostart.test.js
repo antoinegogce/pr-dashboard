@@ -1,14 +1,17 @@
 'use strict';
 
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MAC_LABEL,
-  WIN_SHORTCUT_SCRIPT,
   escapeXml,
   quoteXdgExecArg,
   autostartPath,
-  windowsShortcutCommand,
+  windowsManualInstructions,
+  installAutostart,
   generateLaunchAgentPlist,
   generateDesktopEntry,
 } = require('../lib/autostart');
@@ -34,23 +37,35 @@ describe('autostartPath', () => {
   });
 });
 
-describe('windowsShortcutCommand', () => {
-  it('passes script via stdin and all paths via environment variables', () => {
-    const cmd = windowsShortcutCommand({
-      shortcutPath: 'D:\\Profiles\\alice\\Startup\\PR Dashboard.lnk',
-      nodePath: 'C:\\Program Files\\nodejs\\node.exe',
-      scriptPath: 'D:\\Profiles\\alice\\my apps\\pr-dashboard\\server.js',
-      cwd: 'D:\\Profiles\\alice\\my apps\\pr-dashboard',
-    });
+describe('Windows manual auto-start', () => {
+  it('prints manual shortcut instructions without spawning PowerShell or creating files', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-autostart-'));
+    try {
+      const res = installAutostart({
+        platform: 'win32',
+        nodePath: 'C:\\Program Files\\nodejs\\node.exe',
+        scriptPath: 'D:\\Profiles\\alice\\my apps\\pr-dashboard\\server.js',
+        env: { APPDATA: tmp },
+        homedir: tmp,
+      });
 
-    assert.equal(cmd.cmd, 'powershell.exe');
-    assert.deepEqual(cmd.args, ['-NoProfile', '-NonInteractive', '-Command', '-']);
-    assert.equal(cmd.stdin, WIN_SHORTCUT_SCRIPT);
-    assert.ok(!cmd.stdin.includes('alice'));
-    assert.equal(cmd.env.PRD_SHORTCUT, 'D:\\Profiles\\alice\\Startup\\PR Dashboard.lnk');
-    assert.equal(cmd.env.PRD_NODE, 'C:\\Program Files\\nodejs\\node.exe');
-    assert.equal(cmd.env.PRD_ARGS, '"D:\\Profiles\\alice\\my apps\\pr-dashboard\\server.js" background');
-    assert.equal(cmd.env.PRD_CWD, 'D:\\Profiles\\alice\\my apps\\pr-dashboard');
+      assert.equal(res.manual, true);
+      assert.equal(res.path, autostartPath('win32', { env: { APPDATA: tmp }, homedir: tmp }));
+      assert.equal(fs.existsSync(res.path), false);
+      assert.ok(res.instructions.includes('shell:startup'));
+      assert.ok(
+        res.instructions.includes('"C:\\Program Files\\nodejs\\node.exe" "D:\\Profiles\\alice\\my apps\\pr-dashboard\\server.js" background'),
+      );
+      assert.equal(
+        res.instructions,
+        windowsManualInstructions({
+          nodePath: 'C:\\Program Files\\nodejs\\node.exe',
+          scriptPath: 'D:\\Profiles\\alice\\my apps\\pr-dashboard\\server.js',
+        }),
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
 

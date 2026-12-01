@@ -21,9 +21,9 @@ Instructions for AI coding agents setting up, running, or modifying **PR Dashboa
    node server.js status
    ```
 5. **Optional follow-ups to offer the user**:
-   - Auto-start on login: `node server.js autostart install`
    - Test desktop notifications: `node server.js test-notify`
-   - Optional configuration in `~/.pr-dashboard/config.json` (`filter`, `following`, `port`, `pollSeconds`, `staleDays`, `lang`, plus opt-in local actions `ide`, `claude`, `reposDirs`, `repoPaths`)
+   - Optional configuration via the in-app **Settings** modal or `~/.pr-dashboard/config.json` (`filter`, `following`, `port`, `pollSeconds`, `staleDays`, `lang`, plus opt-in local actions `ide`, `claude`, `reposDirs`, `repoPaths`)
+   - Auto-start on login (macOS/Linux only): `node server.js autostart install`. On Windows, **never** inspect or modify `Start Menu\Programs\Startup` from an agent shell (it triggers corporate EDR/AMSI persistence alerts) — just use `node server.js background` or let the user create a shortcut manually.
 6. Tell the user to open **http://localhost:4747/** (or their configured port).
 
 ## Contributing & code conventions
