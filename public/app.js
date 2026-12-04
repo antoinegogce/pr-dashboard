@@ -509,12 +509,12 @@ function actionButton({ action, prUrl, iconFn, label, title }, t) {
       const payload = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
 
-      btn.replaceChildren(checkIcon(), label || null);
+      btn.replaceChildren(...[checkIcon(), label].filter(Boolean));
       btn.title = t.actionLaunched;
       btn.classList.add('done');
       clearTimeout(resetTimer);
       resetTimer = setTimeout(() => {
-        btn.replaceChildren(iconFn(), label || null);
+        btn.replaceChildren(...[iconFn(), label].filter(Boolean));
         btn.title = title;
         btn.classList.remove('done');
       }, 1500);

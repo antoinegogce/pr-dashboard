@@ -123,9 +123,10 @@ describe('actions: IDE & terminal command builders', () => {
     });
     assert.equal(winCmd.command, 'powershell.exe');
     assert.ok(winCmd.args.includes('-EncodedCommand'));
+    assert.equal(winCmd.options.detached, false);
     const decoded = Buffer.from(winCmd.args.at(-1), 'base64').toString('utf16le');
     assert.ok(decoded.includes("'C:\\Program Files\\Cursor\\cursor.cmd'"));
-    assert.ok(decoded.includes("'C:\\My Repos\\web-app'"));
+    assert.ok(decoded.includes("'--new-window' 'C:\\My Repos\\web-app'"));
 
     const macFallback = buildIdeCommand('cursor', '/tmp/web-app', {
       platform: 'darwin',
