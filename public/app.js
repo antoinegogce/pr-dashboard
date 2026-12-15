@@ -7,7 +7,7 @@ const UI = {
     loading: 'Loading…',
     refresh: 'Refresh',
     refreshTitle: 'Refresh now (R)',
-    themeLabel: { auto: 'Theme: Auto (system)', light: 'Theme: Light', dark: 'Theme: Dark' },
+    themeLabel: { light: 'Theme: Light', dark: 'Theme: Dark' },
     updatedAt: (time, secs) => `Updated at ${time} · every ${secs}s`,
     quotaTooltip: (rem, cost) => `GitHub API quota: ${rem} remaining (last query cost: ${cost})`,
     quotaLow: (rem) => ` · low API quota (${rem})`,
@@ -123,7 +123,7 @@ const UI = {
     loading: 'Chargement…',
     refresh: 'Rafraîchir',
     refreshTitle: 'Rafraîchir maintenant (R)',
-    themeLabel: { auto: 'Thème : Auto (système)', light: 'Thème : Clair', dark: 'Thème : Sombre' },
+    themeLabel: { light: 'Thème : Clair', dark: 'Thème : Sombre' },
     updatedAt: (time, secs) => `Mis à jour à ${time} · toutes les ${secs} s`,
     quotaTooltip: (rem, cost) => `Quota API GitHub : ${rem} restants (coût de la dernière requête : ${cost})`,
     quotaLow: (rem) => ` · quota API bas (${rem})`,
@@ -257,7 +257,7 @@ const EVENT_CLASS = {
 const FRESH_MS = 15 * 60 * 1000;
 const LOW_QUOTA_THRESHOLD = 200;
 const LOGIN_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/i;
-const THEMES = ['auto', 'light', 'dark'];
+const THEMES = ['light', 'dark'];
 const THEME_STORAGE_KEY = 'prd-theme';
 let currentLang = /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
 let currentTheme = loadStoredTheme();
@@ -268,19 +268,22 @@ let requestSeq = 0;
 let mutatingFollowing = false;
 let updatingApp = false;
 
+function systemTheme() {
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
 function loadStoredTheme() {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    return THEMES.includes(saved) ? saved : 'auto';
+    return THEMES.includes(saved) ? saved : systemTheme();
   } catch {
-    return 'auto';
+    return systemTheme();
   }
 }
 
 function saveTheme(theme) {
   try {
-    if (theme === 'auto') localStorage.removeItem(THEME_STORAGE_KEY);
-    else localStorage.setItem(THEME_STORAGE_KEY, theme);
+    localStorage.setItem(THEME_STORAGE_KEY, theme);
   } catch {
     // Ignore storage failures (e.g. restricted browsing mode)
   }
@@ -398,10 +401,6 @@ const settingsIcon = () => svgIcon([
 ]);
 
 const themeIcons = {
-  auto: () => svgIcon([
-    ['circle', { cx: '8', cy: '8', r: '5.5' }],
-    ['path', { d: 'M8 2.5a5.5 5.5 0 0 1 0 11Z', fill: 'currentColor', stroke: 'none' }],
-  ]),
   light: () => svgIcon([
     ['circle', { cx: '8', cy: '8', r: '3' }],
     ['path', { d: 'M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M12.6 3.4l-1.1 1.1M4.5 11.5l-1.1 1.1' }],
@@ -412,9 +411,8 @@ const themeIcons = {
 };
 
 function applyTheme(theme) {
-  currentTheme = THEMES.includes(theme) ? theme : 'auto';
-  if (currentTheme === 'auto') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = currentTheme;
+  currentTheme = THEMES.includes(theme) ? theme : systemTheme();
+  document.documentElement.dataset.theme = currentTheme;
 
   const btn = document.getElementById('theme-toggle');
   if (btn) {
@@ -1278,7 +1276,7 @@ document.getElementById('settings-dialog').addEventListener('click', (ev) => {
 });
 
 document.getElementById('theme-toggle').addEventListener('click', () => {
-  const next = THEMES[(THEMES.indexOf(currentTheme) + 1) % THEMES.length];
+  const next = currentTheme === 'dark' ? 'light' : 'dark';
   saveTheme(next);
   applyTheme(next);
 });
