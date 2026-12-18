@@ -12,6 +12,10 @@
 <header>
   <img id="avatar" alt="" hidden>
   <h1>PR Dashboard</h1>
+  <nav class="view-tabs" id="view-tabs" role="tablist" aria-label="Views">
+    <button id="tab-dashboard" class="view-tab active" type="button" role="tab" aria-selected="true" aria-controls="view-dashboard">Dashboard</button>
+    <button id="tab-digest" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="view-digest"><span id="tab-digest-label">Daily digest</span><span id="tab-digest-badge" class="tab-badge" hidden></span></button>
+  </nav>
   <span class="spacer"></span>
   <span class="meta" id="updated">Loading…</span>
   <button id="update-btn" class="update-btn" type="button" hidden></button>
@@ -20,6 +24,7 @@
   <button id="refresh" type="button">Refresh</button>
 </header>
 <main>
+  <div id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
   <div class="error" id="error" hidden></div>
   <nav class="repo-filter" id="repo-filter" aria-label="Filter by repository" hidden></nav>
 
@@ -61,6 +66,36 @@
     <h2 id="activity-title">Recent activity</h2>
     <div class="panel"><ul class="activity" id="activity"></ul></div>
   </section>
+  </div>
+
+  <div id="view-digest" role="tabpanel" aria-labelledby="tab-digest" hidden>
+    <div class="error" id="digest-error" hidden></div>
+    <div class="digest-toolbar">
+      <div class="segmented" id="digest-periods" role="group" aria-label="Period">
+        <button type="button" class="seg-btn active" data-period="last-workday" id="digest-period-workday">Last workday</button>
+        <button type="button" class="seg-btn" data-period="today" id="digest-period-today">Today</button>
+        <button type="button" class="seg-btn" data-period="7d" id="digest-period-7d">Last 7 days</button>
+      </div>
+      <div class="segmented" id="digest-groupby" role="group" aria-label="Group by">
+        <button type="button" class="seg-btn active" data-group="repo" id="digest-group-repo">By repo</button>
+        <button type="button" class="seg-btn" data-group="ticket" id="digest-group-ticket">By ticket</button>
+      </div>
+      <button type="button" class="chip active" id="digest-default-branch" aria-pressed="true" hidden></button>
+      <button type="button" class="chip" id="digest-local-only" aria-pressed="false" hidden></button>
+      <span class="spacer"></span>
+      <button type="button" class="digest-copy-btn" id="digest-copy-md" hidden></button>
+    </div>
+    <div class="digest-meta" id="digest-meta"></div>
+    <div class="digest-notice" id="digest-notice" hidden></div>
+    <section class="digest-ai-card" id="digest-ai-card" hidden></section>
+    <div class="digest-stats" id="digest-stats" hidden></div>
+    <nav class="repo-filter" id="digest-repo-filter" aria-label="Filter by repository" hidden></nav>
+    <div id="digest-content"></div>
+    <details class="bots" id="digest-bots-wrap" hidden>
+      <summary id="digest-bots-title">Bots</summary>
+      <div class="panel"><ul class="digest-list" id="digest-bots"></ul></div>
+    </details>
+  </div>
 </main>
 
 <dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
@@ -96,6 +131,22 @@
       <div class="field">
         <label for="set-filter" id="lbl-filter">GitHub search filter</label>
         <input id="set-filter" type="text" placeholder="org:acme" maxlength="200" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div class="field">
+        <label for="set-digest-filter" id="lbl-digest-filter">Daily digest scope</label>
+        <input id="set-digest-filter" type="text" placeholder="org:acme" maxlength="200" autocomplete="off" spellcheck="false">
+        <div class="field-hint" id="settings-digest-filter-hint"></div>
+      </div>
+
+      <div class="field">
+        <label for="set-digest-ai" id="lbl-digest-ai">Daily digest AI summary</label>
+        <select id="set-digest-ai">
+          <option value="off" id="opt-digest-ai-off">Disabled</option>
+          <option value="claude">Claude Code (claude)</option>
+          <option value="agent">Cursor Agent (agent)</option>
+        </select>
+        <div class="field-hint" id="settings-digest-ai-hint"></div>
       </div>
 
       <label class="checkbox-field">

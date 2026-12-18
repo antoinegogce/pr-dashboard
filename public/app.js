@@ -62,6 +62,11 @@ const UI = {
     settingsPoll: 'Poll interval (s)',
     settingsStale: 'Stale threshold (d)',
     settingsFilter: 'GitHub search filter',
+    settingsDigestFilter: 'Daily digest scope',
+    settingsDigestFilterHint: 'e.g. org:acme (falls back to main filter if it contains org: or repo:)',
+    settingsDigestAi: 'Daily digest AI summary',
+    settingsDigestAiOff: 'Disabled',
+    settingsDigestAiHint: 'Runs locally via your authenticated CLI with no write/shell tools and caches once per day.',
     settingsNotify: 'Desktop notifications',
     settingsIde: 'IDE',
     settingsIdeNone: 'Disabled',
@@ -117,6 +122,43 @@ const UI = {
     waitingSince: (d) => `Waiting ${d}d`,
     draft: 'Draft',
     newCommits: (author, when) => `by ${author} · new commits ${when}`,
+    tabDashboard: 'Dashboard',
+    tabDigest: 'Daily digest',
+    digestPeriodWorkday: 'Last workday',
+    digestPeriodToday: 'Today',
+    digestPeriod7d: 'Last 7 days',
+    digestGroupRepo: 'By repo',
+    digestGroupTicket: 'By ticket',
+    digestDefaultBranch: 'Default branch',
+    digestDefaultBranchTitle: (hidden) => (hidden > 0
+      ? `Only PRs merged into each repo's default branch (${hidden} merged into other branches hidden)`
+      : "Only PRs merged into each repo's default branch"),
+    digestLocalOnly: (n) => `Local repos (${n})`,
+    digestCopyMd: 'Copy Markdown',
+    digestStatPrs: 'Merged PRs',
+    digestStatRepos: 'Repositories',
+    digestStatAuthors: 'Authors',
+    digestStatDiff: 'Diff',
+    digestStatBots: 'Bots',
+    digestNoTicket: 'No ticket',
+    digestMeta: (range, filter, when) => `${range} · ${filter}${when ? ` · fetched at ${when}` : ''}`,
+    digestTruncated: (shown, total) => `Showing ${shown} of ${total} merged PRs for this period (limit reached). Narrow the scope or period to see everything.`,
+    digestEmpty: 'No merged pull requests for this period.',
+    digestEmptyFiltered: 'No merged pull requests match the current filter.',
+    digestUnconfigured: 'Configure a GitHub scope (for example org:acme) to see merged pull requests from the last workday.',
+    digestOpenSettings: 'Open settings',
+    digestMergedBy: (who) => `merged by ${who}`,
+    digestPrCount: (n) => `${n} PR${n > 1 ? 's' : ''}`,
+    digestRepoCount: (n) => `${n} repo${n > 1 ? 's' : ''}`,
+    digestMdHeading: (range) => `# Daily PR Digest (${range})`,
+    digestMdBotsLine: (n) => `_Bots: ${n} automated PR${n > 1 ? 's' : ''} merged._`,
+    digestAiTitle: 'AI press review',
+    digestAiProviderLabel: { claude: 'Claude Code', agent: 'Cursor Agent' },
+    digestAiGeneratedAt: (when) => `generated at ${when}`,
+    digestAiRegenerate: 'Regenerate',
+    digestAiRetry: 'Retry',
+    digestAiGenerating: 'Writing press review summary…',
+    digestAiDisabled: 'Enable the local AI summary in Settings to get a written press-review paragraph of what was merged.',
   },
   fr: {
     locale: 'fr-FR',
@@ -178,6 +220,11 @@ const UI = {
     settingsPoll: 'Rafraîchissement (s)',
     settingsStale: 'Inactivité (j)',
     settingsFilter: 'Filtre de recherche GitHub',
+    settingsDigestFilter: 'Périmètre Revue de presse',
+    settingsDigestFilterHint: 'ex. org:acme (utilise le filtre principal s’il contient org: ou repo:)',
+    settingsDigestAi: 'Résumé IA de la revue de presse',
+    settingsDigestAiOff: 'Désactivé',
+    settingsDigestAiHint: 'Exécuté localement via ta CLI authentifiée sans outils d’écriture, mis en cache une fois par jour.',
     settingsNotify: 'Notifications bureau',
     settingsIde: 'IDE',
     settingsIdeNone: 'Désactivé',
@@ -233,6 +280,43 @@ const UI = {
     waitingSince: (d) => `En attente depuis ${d} j`,
     draft: 'Draft',
     newCommits: (author, when) => `par ${author} · nouveaux commits ${when}`,
+    tabDashboard: 'Dashboard',
+    tabDigest: 'Revue de presse',
+    digestPeriodWorkday: 'Dernier jour ouvré',
+    digestPeriodToday: 'Aujourd’hui',
+    digestPeriod7d: '7 jours',
+    digestGroupRepo: 'Par dépôt',
+    digestGroupTicket: 'Par ticket',
+    digestDefaultBranch: 'Branche par défaut',
+    digestDefaultBranchTitle: (hidden) => (hidden > 0
+      ? `Uniquement les PRs mergées sur la branche par défaut de chaque dépôt (${hidden} mergée${hidden > 1 ? 's' : ''} sur d'autres branches masquée${hidden > 1 ? 's' : ''})`
+      : 'Uniquement les PRs mergées sur la branche par défaut de chaque dépôt'),
+    digestLocalOnly: (n) => `Mes repos locaux (${n})`,
+    digestCopyMd: 'Copier Markdown',
+    digestStatPrs: 'PRs mergées',
+    digestStatRepos: 'Dépôts',
+    digestStatAuthors: 'Auteurs',
+    digestStatDiff: 'Diff',
+    digestStatBots: 'Bots',
+    digestNoTicket: 'Sans ticket',
+    digestMeta: (range, filter, when) => `${range} · ${filter}${when ? ` · actualisé à ${when}` : ''}`,
+    digestTruncated: (shown, total) => `Affichage de ${shown} sur ${total} PRs mergées pour cette période (limite atteinte). Affine le périmètre ou la période pour tout voir.`,
+    digestEmpty: 'Aucune PR mergée sur cette période.',
+    digestEmptyFiltered: 'Aucune PR mergée ne correspond au filtre actif.',
+    digestUnconfigured: 'Configure un périmètre GitHub (par exemple org:acme) pour afficher les PRs mergées du dernier jour ouvré.',
+    digestOpenSettings: 'Ouvrir les paramètres',
+    digestMergedBy: (who) => `mergée par ${who}`,
+    digestPrCount: (n) => `${n} PR${n > 1 ? 's' : ''}`,
+    digestRepoCount: (n) => `${n} dépôt${n > 1 ? 's' : ''}`,
+    digestMdHeading: (range) => `# Revue de presse PR (${range})`,
+    digestMdBotsLine: (n) => `_Bots : ${n} PR${n > 1 ? 's' : ''} automatisée${n > 1 ? 's' : ''} mergée${n > 1 ? 's' : ''}._`,
+    digestAiTitle: 'Résumé IA',
+    digestAiProviderLabel: { claude: 'Claude Code', agent: 'Cursor Agent' },
+    digestAiGeneratedAt: (when) => `généré à ${when}`,
+    digestAiRegenerate: 'Régénérer',
+    digestAiRetry: 'Réessayer',
+    digestAiGenerating: 'Rédaction de la revue de presse en cours…',
+    digestAiDisabled: 'Active le résumé IA local dans les Paramètres pour obtenir un paragraphe de synthèse de ce qui a été mergé.',
   },
 };
 
@@ -259,14 +343,58 @@ const LOW_QUOTA_THRESHOLD = 200;
 const LOGIN_RE = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/i;
 const THEMES = ['light', 'dark'];
 const THEME_STORAGE_KEY = 'prd-theme';
+const DIGEST_GROUP_KEY = 'prd-digest-group';
+const DIGEST_LOCAL_KEY = 'prd-digest-local';
+const DIGEST_DEFAULT_BRANCH_KEY = 'prd-digest-default-branch';
 let currentLang = /^fr/i.test(navigator.language || '') ? 'fr' : 'en';
 let currentTheme = loadStoredTheme();
+let activeView = 'dashboard';
 let selectedRepo = null;
 let selectedFollowUser = null;
 let lastState = null;
 let requestSeq = 0;
 let mutatingFollowing = false;
 let updatingApp = false;
+let digestPeriod = 'last-workday';
+let digestGroupBy = loadStoredString(DIGEST_GROUP_KEY, ['repo', 'ticket'], 'repo');
+let digestLocalOnly = loadStoredBool(DIGEST_LOCAL_KEY, false);
+let digestDefaultBranchOnly = loadStoredBool(DIGEST_DEFAULT_BRANCH_KEY, true);
+let digestSelectedRepo = null;
+let digestData = null;
+let digestLoading = false;
+let digestRequestSeq = 0;
+let digestSummaryMap = new Map();
+let digestSummaryErrors = new Map();
+let digestSummaryLoadingKey = null;
+let digestSummarySeq = 0;
+
+function loadStoredString(key, allowed, fallback) {
+  try {
+    const saved = localStorage.getItem(key);
+    return allowed.includes(saved) ? saved : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function loadStoredBool(key, fallback) {
+  try {
+    const saved = localStorage.getItem(key);
+    if (saved === '1') return true;
+    if (saved === '0') return false;
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveStorage(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage failures
+  }
+}
 
 function systemTheme() {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -798,6 +926,9 @@ function render(s) {
   refreshBtn.title = t.refreshTitle;
   applyTheme(currentTheme);
   applySettingsI18n(t);
+  applyViewTabsI18n(t);
+  renderDigestTabBadge(s.digestSummary);
+  if (activeView === 'digest') renderDigest();
   document.getElementById('activity-title').textContent = t.activityTitle;
 
   const followInput = document.getElementById('following-input');
@@ -1054,11 +1185,620 @@ async function triggerUpdate() {
   }
 }
 
+function formatIsoDay(isoDay, t) {
+  if (!isoDay) return '';
+  const [y, m, d] = isoDay.split('-').map(Number);
+  if (!y || !m || !d) return isoDay;
+  return new Date(y, m - 1, d).toLocaleDateString(t.locale, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+function formatDateRange(from, to, t) {
+  if (!from) return '';
+  if (!to || from === to) return formatIsoDay(from, t);
+  return `${formatIsoDay(from, t)} → ${formatIsoDay(to, t)}`;
+}
+
+function formatMergedWhen(iso, multiDay, t) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (!multiDay) return d.toLocaleTimeString(t.locale, { hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString(t.locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+function applyViewTabsI18n(t) {
+  const dashBtn = document.getElementById('tab-dashboard');
+  if (dashBtn) dashBtn.textContent = t.tabDashboard;
+  const digLbl = document.getElementById('tab-digest-label');
+  if (digLbl) digLbl.textContent = t.tabDigest;
+  const setText = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  setText('digest-period-workday', t.digestPeriodWorkday);
+  setText('digest-period-today', t.digestPeriodToday);
+  setText('digest-period-7d', t.digestPeriod7d);
+  setText('digest-group-repo', t.digestGroupRepo);
+  setText('digest-group-ticket', t.digestGroupTicket);
+}
+
+function renderDigestTabBadge(summary) {
+  const badgeEl = document.getElementById('tab-digest-badge');
+  if (!badgeEl) return;
+  if (!summary?.configured || typeof summary.humanCount !== 'number') {
+    badgeEl.hidden = true;
+    badgeEl.textContent = '';
+    return;
+  }
+  badgeEl.hidden = false;
+  badgeEl.textContent = String(summary.humanCount);
+}
+
+function groupDigestPrs(prs, groupBy, t) {
+  const map = new Map();
+  for (const p of prs) {
+    const key = groupBy === 'ticket' ? (p.ticket || '__none__') : p.repo;
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(p);
+  }
+  const entries = [...map.entries()].map(([key, items]) => {
+    const repos = new Set(items.map((p) => p.repo));
+    const additions = items.reduce((acc, p) => acc + (p.additions || 0), 0);
+    const deletions = items.reduce((acc, p) => acc + (p.deletions || 0), 0);
+    const label = groupBy === 'ticket'
+      ? (key === '__none__' ? t.digestNoTicket : key)
+      : short(key);
+    const titleAttr = groupBy === 'ticket' ? label : key;
+    return {
+      key,
+      label,
+      titleAttr,
+      isTicketless: groupBy === 'ticket' && key === '__none__',
+      items,
+      repoCount: repos.size,
+      additions,
+      deletions,
+    };
+  });
+
+  if (groupBy === 'ticket') {
+    entries.sort((a, b) => {
+      if (a.isTicketless !== b.isTicketless) return a.isTicketless ? 1 : -1;
+      return b.items.length - a.items.length || a.label.localeCompare(b.label);
+    });
+  } else {
+    entries.sort((a, b) => b.items.length - a.items.length || a.label.localeCompare(b.label) || a.key.localeCompare(b.key));
+  }
+  return entries;
+}
+
+function digestSummaryScopeKey(data, applyLocal, defaultBranchOnly = digestDefaultBranchOnly) {
+  if (!data) return '';
+  return `${data.aiProvider || 'off'}|${currentLang}|${data.filter}|${data.period}|${data.from}|${data.to}|${applyLocal ? '1' : '0'}|${defaultBranchOnly ? '1' : '0'}`;
+}
+
+function buildPrRefIndex(prs) {
+  const index = new Map();
+  for (const p of prs || []) {
+    if (!p?.url || !p?.repo || !p?.number) continue;
+    const url = safeUrl(p.url);
+    if (!url) continue;
+    const fullKey = `${p.repo.toLowerCase()}#${p.number}`;
+    const shortKey = `${short(p.repo).toLowerCase()}#${p.number}`;
+    index.set(fullKey, { label: `${short(p.repo)}#${p.number}`, url });
+    if (!index.has(shortKey)) index.set(shortKey, { label: `${short(p.repo)}#${p.number}`, url });
+  }
+  return index;
+}
+
+function formatDigestMarkdown(data, { humans, bots, groupBy, summary = null }, t) {
+  const range = formatDateRange(data.from, data.to, t);
+  const lines = [t.digestMdHeading(range), ''];
+  if (summary?.paragraph) {
+    if (summary.headline) lines.push(`> **${summary.headline}**`, '>');
+    lines.push(`> ${summary.paragraph}`, '');
+    if (summary.highlights?.length) {
+      for (const hl of summary.highlights) {
+        const refs = hl.refs?.length ? ` (${hl.refs.join(', ')})` : '';
+        lines.push(`- **${hl.topic}** : ${hl.detail}${refs}`);
+      }
+      lines.push('');
+    }
+  }
+  const groups = groupDigestPrs(humans, groupBy, t);
+  for (const g of groups) {
+    const suffix = groupBy === 'ticket' && g.repoCount > 1
+      ? ` (${t.digestPrCount(g.items.length)} · ${t.digestRepoCount(g.repoCount)})`
+      : ` (${t.digestPrCount(g.items.length)})`;
+    lines.push(`## ${g.label}${suffix}`);
+    for (const p of g.items) {
+      const ref = `${short(p.repo)}#${p.number}`;
+      const safe = safeUrl(p.url);
+      const refLink = safe ? `[${ref}](${safe})` : ref;
+      const ticketTag = (groupBy === 'repo' && p.ticket) ? `\`${p.ticket}\` ` : '';
+      const diffStr = `+${p.additions ?? 0}/-${p.deletions ?? 0}`;
+      lines.push(`- ${ticketTag}${refLink} — ${p.title} (@${p.author}, ${diffStr})`);
+    }
+    lines.push('');
+  }
+  if (bots.length) {
+    lines.push(t.digestMdBotsLine(bots.length));
+  }
+  return `${lines.join('\n').trim()}\n`;
+}
+
+function digestRow(p, { showRepo, showTicket, multiDay }, t) {
+  const metaParts = [
+    h('span', null, `@${p.author}`),
+    p.mergedBy && p.mergedBy !== p.author ? h('span', null, t.digestMergedBy(p.mergedBy)) : null,
+    p.isDefaultBranch === false && p.baseBranch ? badge('warn', `→ ${p.baseBranch}`) : null,
+    h('span', { class: 'digest-diff' }, `+${p.additions ?? 0} −${p.deletions ?? 0}`),
+    p.mergedAt ? h('span', null, formatMergedWhen(p.mergedAt, multiDay, t)) : null,
+    ...(p.labels || []).slice(0, 3).map((lbl) => badge('neutral', lbl)),
+  ].filter(Boolean);
+
+  return h('li', { class: 'digest-row' },
+    avatarEl(p.author, p.authorAvatar),
+    h('div', { class: 'digest-row-body' },
+      h('div', { class: 'digest-row-top' },
+        showRepo && h('span', { class: 'digest-repo-pill', title: p.repo }, short(p.repo)),
+        showTicket && p.ticket && h('span', { class: 'digest-ticket-pill' }, p.ticket),
+        link('digest-pr-link', p.url, p.title),
+        h('span', { class: 'digest-pr-num' }, `#${p.number}`),
+      ),
+      h('div', { class: 'digest-row-sub' }, ...metaParts),
+    ),
+  );
+}
+
+async function loadDigestSummary({ period = digestPeriod, localOnly = false, defaultBranchOnly = digestDefaultBranchOnly, force = false } = {}) {
+  if (!digestData || !digestData.configured || digestData.aiProvider === 'off') return;
+  const scopeKey = digestSummaryScopeKey(digestData, localOnly, defaultBranchOnly);
+  if (digestSummaryLoadingKey === scopeKey && !force) return;
+  const seq = ++digestSummarySeq;
+  digestSummaryLoadingKey = scopeKey;
+  digestSummaryErrors.delete(scopeKey);
+  if (activeView === 'digest') renderDigest();
+
+  try {
+    const res = await fetch('/api/digest/summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ period, localOnly, defaultBranchOnly, force }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (seq !== digestSummarySeq) return;
+    if (!res.ok) {
+      digestSummaryErrors.set(scopeKey, payload.error || `HTTP ${res.status}`);
+    } else if (payload.error) {
+      digestSummaryErrors.set(scopeKey, payload.error);
+    } else if (payload.summary) {
+      digestSummaryMap.set(scopeKey, payload.summary);
+    }
+  } catch (e) {
+    if (seq !== digestSummarySeq) return;
+    digestSummaryErrors.set(scopeKey, e.message);
+  } finally {
+    if (seq === digestSummarySeq) {
+      digestSummaryLoadingKey = null;
+      if (activeView === 'digest') renderDigest();
+    }
+  }
+}
+
+function renderDigestAiCard({ data, scopedPrs, scopedHumans, applyLocal, t }) {
+  const cardEl = document.getElementById('digest-ai-card');
+  if (!cardEl) return null;
+
+  if (!data?.configured || !scopedHumans.length) {
+    cardEl.hidden = true;
+    cardEl.replaceChildren();
+    return null;
+  }
+
+  const provider = data.aiProvider || 'off';
+  if (provider === 'off') {
+    const btn = h('button', { type: 'button' }, t.digestOpenSettings);
+    btn.addEventListener('click', () => openSettings({ focusDigestAi: true }));
+    cardEl.hidden = false;
+    cardEl.replaceChildren(
+      h('div', { class: 'digest-ai-disabled' },
+        h('span', null, t.digestAiDisabled),
+        btn,
+      ),
+    );
+    return null;
+  }
+
+  const scopeKey = digestSummaryScopeKey(data, applyLocal, digestDefaultBranchOnly);
+  const cacheBucket = `${applyLocal ? 'local' : 'all'}:${digestDefaultBranchOnly ? 'default' : 'any'}`;
+  const serverCached = data.cachedSummaries?.[cacheBucket] || null;
+  if (serverCached && !digestSummaryMap.has(scopeKey)) {
+    digestSummaryMap.set(scopeKey, serverCached);
+  }
+
+  const summary = digestSummaryMap.get(scopeKey) || null;
+  const errMsg = digestSummaryErrors.get(scopeKey) || null;
+  const isLoading = digestSummaryLoadingKey === scopeKey;
+  const providerLabel = t.digestAiProviderLabel[provider] || provider;
+
+  // Auto-generate once per scope when opening the tab and no cached summary exists yet
+  if (!summary && !errMsg && !isLoading) {
+    loadDigestSummary({ period: data.period, localOnly: applyLocal, defaultBranchOnly: digestDefaultBranchOnly, force: false });
+    return null;
+  }
+
+  const actionBtn = h('button', {
+    type: 'button',
+    class: 'action-btn labeled',
+    disabled: isLoading,
+  }, isLoading ? t.loading : (errMsg ? t.digestAiRetry : t.digestAiRegenerate));
+  actionBtn.addEventListener('click', () => {
+    loadDigestSummary({ period: data.period, localOnly: applyLocal, defaultBranchOnly: digestDefaultBranchOnly, force: true });
+  });
+
+  const headerKids = [
+    h('span', { class: 'digest-ai-title' }, sparkleIcon(), t.digestAiTitle),
+    badge('info', providerLabel),
+    summary?.generatedAt && h('span', { class: 'digest-ai-meta' }, t.digestAiGeneratedAt(hhmm(summary.generatedAt, t))),
+    h('span', { class: 'spacer' }),
+    actionBtn,
+  ].filter(Boolean);
+
+  cardEl.hidden = false;
+
+  if (isLoading && !summary) {
+    cardEl.replaceChildren(
+      h('div', { class: 'digest-ai-header' }, ...headerKids),
+      h('p', { class: 'digest-ai-loading' }, t.digestAiGenerating),
+    );
+    return null;
+  }
+
+  if (errMsg && !summary) {
+    cardEl.replaceChildren(
+      h('div', { class: 'digest-ai-header' }, ...headerKids),
+      h('p', { class: 'digest-ai-error' }, errMsg),
+    );
+    return null;
+  }
+
+  if (!summary) {
+    cardEl.hidden = true;
+    cardEl.replaceChildren();
+    return null;
+  }
+
+  const refIndex = buildPrRefIndex(scopedPrs);
+  const bodyKids = [
+    h('div', { class: 'digest-ai-header' }, ...headerKids),
+    errMsg && h('p', { class: 'digest-ai-error' }, errMsg),
+    summary.headline && h('h3', { class: 'digest-ai-headline' }, summary.headline),
+    summary.paragraph && h('p', { class: 'digest-ai-paragraph' }, summary.paragraph),
+  ].filter(Boolean);
+
+  if (summary.highlights?.length) {
+    bodyKids.push(
+      h('ul', { class: 'digest-ai-highlights' }, ...summary.highlights.map((hl) => {
+        const refEls = (hl.refs || [])
+          .map((rawRef) => refIndex.get(String(rawRef).trim().toLowerCase()))
+          .filter(Boolean)
+          .map((ref) => link('digest-ai-ref', ref.url, ref.label));
+        return h('li', null,
+          hl.topic && h('span', { class: 'digest-ai-topic' }, `${hl.topic} —`),
+          h('span', null, hl.detail),
+          refEls.length > 0 && h('span', { class: 'digest-ai-refs' }, ...refEls),
+        );
+      })),
+    );
+  }
+
+  cardEl.replaceChildren(...bodyKids);
+  return summary;
+}
+
+let digestCopyTimer = null;
+let lastDigestView = null;
+
+function renderDigest() {
+  const t = ui(currentLang);
+  applyViewTabsI18n(t);
+
+  for (const btn of document.querySelectorAll('#digest-periods .seg-btn')) {
+    const active = btn.dataset.period === digestPeriod;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  for (const btn of document.querySelectorAll('#digest-groupby .seg-btn')) {
+    const active = btn.dataset.group === digestGroupBy;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+
+  const errEl = document.getElementById('digest-error');
+  const metaEl = document.getElementById('digest-meta');
+  const noticeEl = document.getElementById('digest-notice');
+  const aiCardEl = document.getElementById('digest-ai-card');
+  const statsEl = document.getElementById('digest-stats');
+  const repoNav = document.getElementById('digest-repo-filter');
+  const contentEl = document.getElementById('digest-content');
+  const botsWrap = document.getElementById('digest-bots-wrap');
+  const defaultBranchBtn = document.getElementById('digest-default-branch');
+  const localBtn = document.getElementById('digest-local-only');
+  const copyBtn = document.getElementById('digest-copy-md');
+
+  if (digestLoading && !digestData) {
+    errEl.hidden = true;
+    noticeEl.hidden = true;
+    if (aiCardEl) aiCardEl.hidden = true;
+    statsEl.hidden = true;
+    repoNav.hidden = true;
+    botsWrap.hidden = true;
+    if (defaultBranchBtn) defaultBranchBtn.hidden = true;
+    localBtn.hidden = true;
+    copyBtn.hidden = true;
+    metaEl.textContent = t.loading;
+    contentEl.replaceChildren();
+    return;
+  }
+
+  if (!digestData) return;
+
+  errEl.hidden = !digestData.error;
+  errEl.textContent = digestData.error ? t.fetchError(digestData.error) : '';
+
+  if (!digestData.configured) {
+    metaEl.textContent = '';
+    noticeEl.hidden = true;
+    if (aiCardEl) aiCardEl.hidden = true;
+    statsEl.hidden = true;
+    repoNav.hidden = true;
+    botsWrap.hidden = true;
+    if (defaultBranchBtn) defaultBranchBtn.hidden = true;
+    localBtn.hidden = true;
+    copyBtn.hidden = true;
+    const settingsBtn = h('button', { type: 'button', class: 'primary-btn' }, t.digestOpenSettings);
+    settingsBtn.addEventListener('click', () => openSettings({ focusDigest: true }));
+    contentEl.replaceChildren(
+      h('div', { class: 'digest-empty-panel' },
+        h('p', null, t.digestUnconfigured),
+        settingsBtn,
+      ),
+    );
+    return;
+  }
+
+  const rangeLabel = formatDateRange(digestData.from, digestData.to, t);
+  const fetchedWhen = digestData.fetchedAt ? hhmm(digestData.fetchedAt, t) : '';
+  metaEl.textContent = t.digestMeta(rangeLabel, digestData.filter, fetchedWhen);
+
+  const allPrs = digestData.prs || [];
+  const localSet = new Set(digestData.localRepos || []);
+  const hasLocalOption = localSet.size > 0;
+  localBtn.hidden = !hasLocalOption;
+  if (hasLocalOption) {
+    localBtn.textContent = t.digestLocalOnly(localSet.size);
+    localBtn.classList.toggle('active', digestLocalOnly);
+    localBtn.setAttribute('aria-pressed', String(digestLocalOnly));
+  }
+  const applyLocal = hasLocalOption && digestLocalOnly;
+
+  const localFilteredPrs = applyLocal ? allPrs.filter((p) => localSet.has(p.repo)) : allPrs;
+  const nonDefaultHumanCount = localFilteredPrs.filter((p) => !p.isBot && p.isDefaultBranch === false).length;
+  if (defaultBranchBtn) {
+    defaultBranchBtn.hidden = false;
+    defaultBranchBtn.textContent = t.digestDefaultBranch;
+    defaultBranchBtn.title = t.digestDefaultBranchTitle(nonDefaultHumanCount);
+    defaultBranchBtn.classList.toggle('active', digestDefaultBranchOnly);
+    defaultBranchBtn.setAttribute('aria-pressed', String(digestDefaultBranchOnly));
+  }
+
+  noticeEl.hidden = !digestData.truncated;
+  noticeEl.textContent = digestData.truncated
+    ? t.digestTruncated(allPrs.length, digestData.totalCount)
+    : '';
+
+  const scopedPrs = digestDefaultBranchOnly
+    ? localFilteredPrs.filter((p) => p.isDefaultBranch !== false)
+    : localFilteredPrs;
+  const scopedHumans = scopedPrs.filter((p) => !p.isBot);
+  const activeSummary = renderDigestAiCard({ data: digestData, scopedPrs, scopedHumans, applyLocal, t });
+
+  // Build quick repo filter chips from human PRs in the current local/all scope
+  const repoCounts = new Map();
+  for (const p of scopedHumans) {
+    repoCounts.set(p.repo, (repoCounts.get(p.repo) || 0) + 1);
+  }
+  const repos = [...repoCounts.entries()].sort((a, b) => b[1] - a[1] || short(a[0]).localeCompare(short(b[0])));
+  if (digestSelectedRepo && !repoCounts.has(digestSelectedRepo)) digestSelectedRepo = null;
+
+  if (repos.length >= 2) {
+    const shortCounts = new Map();
+    for (const [r] of repos) shortCounts.set(short(r), (shortCounts.get(short(r)) || 0) + 1);
+    const makeChip = (repo, label, count) => {
+      const active = digestSelectedRepo === repo;
+      const btn = h(
+        'button',
+        {
+          type: 'button',
+          class: `chip${active ? ' active' : ''}`,
+          'aria-pressed': String(active),
+          title: repo || t.allRepos,
+        },
+        label,
+        count > 0 && h('span', { class: 'count' }, count),
+      );
+      btn.addEventListener('click', () => {
+        digestSelectedRepo = active && repo !== null ? null : repo;
+        renderDigest();
+      });
+      return btn;
+    };
+    repoNav.hidden = false;
+    repoNav.replaceChildren(
+      makeChip(null, t.allRepos, scopedHumans.length),
+      ...repos.map(([r, count]) => makeChip(r, shortCounts.get(short(r)) > 1 ? r : short(r), count)),
+    );
+  } else {
+    repoNav.hidden = true;
+    repoNav.replaceChildren();
+  }
+
+  const visiblePrs = digestSelectedRepo
+    ? scopedPrs.filter((p) => p.repo === digestSelectedRepo)
+    : scopedPrs;
+  const humans = visiblePrs.filter((p) => !p.isBot);
+  const bots = visiblePrs.filter((p) => p.isBot);
+
+  const uniqueRepos = new Set(humans.map((p) => p.repo));
+  const uniqueAuthors = new Set(humans.map((p) => p.author));
+  const totalAdd = humans.reduce((acc, p) => acc + (p.additions || 0), 0);
+  const totalDel = humans.reduce((acc, p) => acc + (p.deletions || 0), 0);
+
+  statsEl.hidden = false;
+  statsEl.replaceChildren(
+    h('div', { class: 'stat-card' },
+      h('span', { class: 'stat-value' }, String(humans.length)),
+      h('span', { class: 'stat-label' }, t.digestStatPrs),
+    ),
+    h('div', { class: 'stat-card' },
+      h('span', { class: 'stat-value' }, String(uniqueRepos.size)),
+      h('span', { class: 'stat-label' }, t.digestStatRepos),
+    ),
+    h('div', { class: 'stat-card' },
+      h('span', { class: 'stat-value' }, String(uniqueAuthors.size)),
+      h('span', { class: 'stat-label' }, t.digestStatAuthors),
+    ),
+    h('div', { class: 'stat-card' },
+      h('span', { class: 'stat-diff' },
+        h('span', { class: 'ok' }, `+${totalAdd.toLocaleString(t.locale)}`),
+        h('span', { class: 'ko' }, `−${totalDel.toLocaleString(t.locale)}`),
+      ),
+      h('span', { class: 'stat-label' }, t.digestStatDiff),
+    ),
+    h('div', { class: 'stat-card' },
+      h('span', { class: 'stat-value neutral' }, String(bots.length)),
+      h('span', { class: 'stat-label' }, t.digestStatBots),
+    ),
+  );
+
+  lastDigestView = { data: digestData, humans, bots, summary: activeSummary };
+  copyBtn.hidden = !humans.length && !bots.length;
+  if (!copyBtn.classList.contains('copied')) {
+    copyBtn.replaceChildren(copyIcon(), t.digestCopyMd);
+  }
+
+  const multiDay = Boolean(digestData.from && digestData.to && digestData.from !== digestData.to);
+
+  if (!humans.length) {
+    const emptyText = allPrs.some((p) => !p.isBot) ? t.digestEmptyFiltered : t.digestEmpty;
+    contentEl.replaceChildren(
+      h('div', { class: 'digest-empty-panel' }, h('p', null, emptyText)),
+    );
+  } else {
+    const groups = groupDigestPrs(humans, digestGroupBy, t);
+    contentEl.replaceChildren(
+      h('div', { class: 'digest-groups' }, ...groups.map((g) => {
+        const metaText = digestGroupBy === 'ticket' && g.repoCount > 1
+          ? `${t.digestPrCount(g.items.length)} · ${t.digestRepoCount(g.repoCount)} · +${g.additions} −${g.deletions}`
+          : `${t.digestPrCount(g.items.length)} · +${g.additions} −${g.deletions}`;
+        return h('section', { class: 'digest-group' },
+          h('div', { class: 'digest-group-header' },
+            h('h3', { class: 'digest-group-title', title: g.titleAttr },
+              digestGroupBy === 'ticket' && !g.isTicketless
+                ? h('span', { class: 'digest-ticket-pill' }, g.label)
+                : g.label,
+            ),
+            h('span', { class: 'digest-group-meta' }, metaText),
+          ),
+          h('ul', { class: 'digest-list' }, ...g.items.map((p) => digestRow(p, {
+            showRepo: digestGroupBy === 'ticket',
+            showTicket: digestGroupBy === 'repo',
+            multiDay,
+          }, t))),
+        );
+      })),
+    );
+  }
+
+  botsWrap.hidden = !bots.length;
+  document.getElementById('digest-bots-title').textContent = t.botsTitle(bots.length);
+  document.getElementById('digest-bots').replaceChildren(
+    ...bots.map((p) => digestRow(p, { showRepo: true, showTicket: false, multiDay }, t)),
+  );
+}
+
+async function loadDigest(method = 'GET', period = digestPeriod) {
+  if (updatingApp) return;
+  const seq = ++digestRequestSeq;
+  digestLoading = true;
+  if (!digestData || digestData.period !== period) {
+    digestData = null;
+    if (activeView === 'digest') renderDigest();
+  }
+  try {
+    const res = method === 'POST'
+      ? await fetch('/api/digest/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ period }),
+        })
+      : await fetch(`/api/digest?period=${encodeURIComponent(period)}`, { cache: 'no-store' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (seq !== digestRequestSeq) return;
+    digestData = data;
+    if (period === 'last-workday' && data.configured) {
+      const humanCount = (data.prs || []).filter((p) => !p.isBot && p.isDefaultBranch !== false).length;
+      renderDigestTabBadge({ configured: true, humanCount });
+    } else if (period === 'last-workday' && !data.configured) {
+      renderDigestTabBadge({ configured: false });
+    }
+    if (activeView === 'digest') renderDigest();
+  } catch (e) {
+    if (seq !== digestRequestSeq) return;
+    const errEl = document.getElementById('digest-error');
+    if (errEl) {
+      errEl.hidden = false;
+      errEl.textContent = ui(currentLang).unreachable(e.message);
+    }
+  } finally {
+    if (seq === digestRequestSeq) digestLoading = false;
+  }
+}
+
+function setActiveView(view) {
+  activeView = view === 'digest' ? 'digest' : 'dashboard';
+  const dashPanel = document.getElementById('view-dashboard');
+  const digPanel = document.getElementById('view-digest');
+  const dashTab = document.getElementById('tab-dashboard');
+  const digTab = document.getElementById('tab-digest');
+  const isDigest = activeView === 'digest';
+
+  dashPanel.hidden = isDigest;
+  digPanel.hidden = !isDigest;
+  dashTab.classList.toggle('active', !isDigest);
+  dashTab.setAttribute('aria-selected', String(!isDigest));
+  digTab.classList.toggle('active', isDigest);
+  digTab.setAttribute('aria-selected', String(isDigest));
+
+  if (isDigest) {
+    if (!digestData || digestData.period !== digestPeriod) {
+      loadDigest('GET', digestPeriod);
+    } else {
+      renderDigest();
+    }
+  }
+}
+
 async function triggerRefresh() {
   const btn = document.getElementById('refresh');
   if (btn.disabled) return;
   btn.disabled = true;
-  await load('POST');
+  if (activeView === 'digest') {
+    await loadDigest('POST', digestPeriod);
+  } else {
+    await load('POST');
+  }
   btn.disabled = false;
 }
 
@@ -1162,6 +1902,11 @@ function applySettingsI18n(t) {
   setText('lbl-poll', t.settingsPoll);
   setText('lbl-stale', t.settingsStale);
   setText('lbl-filter', t.settingsFilter);
+  setText('lbl-digest-filter', t.settingsDigestFilter);
+  setText('settings-digest-filter-hint', t.settingsDigestFilterHint);
+  setText('lbl-digest-ai', t.settingsDigestAi);
+  setText('opt-digest-ai-off', t.settingsDigestAiOff);
+  setText('settings-digest-ai-hint', t.settingsDigestAiHint);
   setText('lbl-notify', t.settingsNotify);
   setText('lbl-ide', t.settingsIde);
   setText('lbl-claude', t.settingsClaude);
@@ -1175,7 +1920,7 @@ function applySettingsI18n(t) {
   if (checkBtn && !checkBtn.dataset.checking) checkBtn.textContent = t.settingsUpdateCheck;
 }
 
-async function openSettings() {
+async function openSettings({ focusDigest = false, focusDigestAi = false } = {}) {
   const dialog = document.getElementById('settings-dialog');
   const errEl = document.getElementById('settings-error');
   const demoNote = document.getElementById('settings-demo-note');
@@ -1193,6 +1938,8 @@ async function openSettings() {
     document.getElementById('set-poll').value = String(cfg.pollSeconds ?? 120);
     document.getElementById('set-stale').value = String(cfg.staleDays ?? 3);
     document.getElementById('set-filter').value = cfg.filter || '';
+    document.getElementById('set-digest-filter').value = cfg.digestFilter || '';
+    document.getElementById('set-digest-ai').value = cfg.digestAi || 'off';
     document.getElementById('set-notify').checked = Boolean(cfg.notify);
     document.getElementById('set-claude').checked = Boolean(cfg.claude);
     document.getElementById('set-repos-dirs').value = (cfg.reposDirs || []).join('\n');
@@ -1213,6 +1960,8 @@ async function openSettings() {
     saveBtn.disabled = Boolean(cfg.demo);
     saveBtn.textContent = t.settingsSave;
     dialog.showModal();
+    if (focusDigest) document.getElementById('set-digest-filter')?.focus();
+    else if (focusDigestAi) document.getElementById('set-digest-ai')?.focus();
   } catch (e) {
     const err = document.getElementById('error');
     err.hidden = false;
@@ -1237,6 +1986,8 @@ async function submitSettings(ev) {
     pollSeconds: Number(document.getElementById('set-poll').value),
     staleDays: Number(document.getElementById('set-stale').value),
     filter: document.getElementById('set-filter').value.trim(),
+    digestFilter: document.getElementById('set-digest-filter').value.trim(),
+    digestAi: document.getElementById('set-digest-ai').value,
     notify: document.getElementById('set-notify').checked,
     ide: document.getElementById('set-ide').value,
     claude: document.getElementById('set-claude').checked,
@@ -1255,6 +2006,9 @@ async function submitSettings(ev) {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
     if (data.state) render(data.state);
+    digestData = null;
+    digestSummaryErrors.clear();
+    if (activeView === 'digest') loadDigest('GET', digestPeriod);
     dialog.close();
   } catch (e) {
     errEl.hidden = false;
@@ -1265,7 +2019,62 @@ async function submitSettings(ev) {
   }
 }
 
-document.getElementById('settings-btn').addEventListener('click', openSettings);
+document.getElementById('settings-btn').addEventListener('click', () => openSettings());
+document.getElementById('tab-dashboard').addEventListener('click', () => setActiveView('dashboard'));
+document.getElementById('tab-digest').addEventListener('click', () => setActiveView('digest'));
+for (const btn of document.querySelectorAll('#digest-periods .seg-btn')) {
+  btn.addEventListener('click', () => {
+    const next = btn.dataset.period;
+    if (!next || next === digestPeriod) return;
+    digestPeriod = next;
+    digestSelectedRepo = null;
+    loadDigest('GET', digestPeriod);
+  });
+}
+for (const btn of document.querySelectorAll('#digest-groupby .seg-btn')) {
+  btn.addEventListener('click', () => {
+    const next = btn.dataset.group;
+    if (!next || next === digestGroupBy) return;
+    digestGroupBy = next;
+    saveStorage(DIGEST_GROUP_KEY, digestGroupBy);
+    renderDigest();
+  });
+}
+document.getElementById('digest-default-branch').addEventListener('click', () => {
+  digestDefaultBranchOnly = !digestDefaultBranchOnly;
+  digestSelectedRepo = null;
+  saveStorage(DIGEST_DEFAULT_BRANCH_KEY, digestDefaultBranchOnly ? '1' : '0');
+  renderDigest();
+});
+document.getElementById('digest-local-only').addEventListener('click', () => {
+  digestLocalOnly = !digestLocalOnly;
+  digestSelectedRepo = null;
+  saveStorage(DIGEST_LOCAL_KEY, digestLocalOnly ? '1' : '0');
+  renderDigest();
+});
+document.getElementById('digest-copy-md').addEventListener('click', async () => {
+  if (!lastDigestView) return;
+  const copyBtn = document.getElementById('digest-copy-md');
+  const t = ui(currentLang);
+  try {
+    const md = formatDigestMarkdown(lastDigestView.data, {
+      humans: lastDigestView.humans,
+      bots: lastDigestView.bots,
+      groupBy: digestGroupBy,
+      summary: lastDigestView.summary,
+    }, t);
+    await copyText(md);
+    copyBtn.replaceChildren(checkIcon(), t.copied);
+    copyBtn.classList.add('copied');
+    clearTimeout(digestCopyTimer);
+    digestCopyTimer = setTimeout(() => {
+      copyBtn.replaceChildren(copyIcon(), ui(currentLang).digestCopyMd);
+      copyBtn.classList.remove('copied');
+    }, 1500);
+  } catch {
+    // Ignore clipboard failures
+  }
+});
 document.getElementById('settings-update-check').addEventListener('click', checkUpdatesNow);
 document.getElementById('settings-update-apply').addEventListener('click', triggerUpdate);
 document.getElementById('settings-form').addEventListener('submit', submitSettings);
@@ -1301,10 +2110,15 @@ function isTypingTarget(el) {
 document.addEventListener('keydown', (ev) => {
   if (document.getElementById('settings-dialog')?.open) return;
   if (isTypingTarget(document.activeElement)) return;
-  if (ev.key === 'Escape' && (selectedRepo || selectedFollowUser) && lastState) {
-    selectedRepo = null;
-    selectedFollowUser = null;
-    render(lastState);
+  if (ev.key === 'Escape') {
+    if (activeView === 'digest' && digestSelectedRepo) {
+      digestSelectedRepo = null;
+      renderDigest();
+    } else if (activeView === 'dashboard' && (selectedRepo || selectedFollowUser) && lastState) {
+      selectedRepo = null;
+      selectedFollowUser = null;
+      render(lastState);
+    }
   } else if ((ev.key === 'r' || ev.key === 'R') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
     ev.preventDefault();
     triggerRefresh();
@@ -1313,5 +2127,6 @@ document.addEventListener('keydown', (ev) => {
 
 applyTheme(currentTheme);
 applySettingsI18n(ui(currentLang));
+applyViewTabsI18n(ui(currentLang));
 load();
 setInterval(load, 20_000);
