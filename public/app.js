@@ -41,9 +41,9 @@ const UI = {
     copied: 'Copied',
     openInIde: (name) => `Open repository in ${name}`,
     claudeReview: 'Review',
-    claudeReviewTitle: 'Open Claude Code to review this PR',
+    claudeReviewTitle: (name) => `Open ${name} to review this PR`,
     claudeFix: 'Fix',
-    claudeFixTitle: 'Open Claude Code to fix this PR',
+    claudeFixTitle: (name) => `Open ${name} to fix this PR`,
     actionLaunched: 'Launched',
     updateLabel: (n) => `Update (${n})`,
     updating: 'Updating…',
@@ -70,7 +70,8 @@ const UI = {
     settingsNotify: 'Desktop notifications',
     settingsIde: 'IDE',
     settingsIdeNone: 'Disabled',
-    settingsClaude: 'Claude Code buttons (Review / Fix)',
+    settingsActionAi: 'AI CLI buttons (Review / Fix)',
+    settingsActionAiOff: 'Disabled',
     settingsReposDirs: 'Local repository folders (one per line)',
     settingsReposHint: (n) => (n > 0
       ? `${n} local git repositor${n > 1 ? 'ies' : 'y'} detected.`
@@ -110,6 +111,9 @@ const UI = {
     ciFail: 'CI ✗',
     openLog: (name) => `${name} — open log`,
     approved: 'Approved',
+    approvedCount: (n) => (n > 1 ? `Approved (${n})` : 'Approved'),
+    partialApprovals: (n) => `${n} ✓`,
+    approvedByTitle: (list) => `Approved by ${list.join(', ')}`,
     changesRequested: 'Changes requested',
     reviewRequired: 'Review required',
     conflicts: 'Merge conflicts',
@@ -199,9 +203,9 @@ const UI = {
     copied: 'Copié',
     openInIde: (name) => `Ouvrir le dépôt dans ${name}`,
     claudeReview: 'Review',
-    claudeReviewTitle: 'Lancer Claude Code pour reviewer cette PR',
+    claudeReviewTitle: (name) => `Lancer ${name} pour reviewer cette PR`,
     claudeFix: 'Fix',
-    claudeFixTitle: 'Lancer Claude Code pour corriger cette PR',
+    claudeFixTitle: (name) => `Lancer ${name} pour corriger cette PR`,
     actionLaunched: 'Lancé',
     updateLabel: (n) => `Mettre à jour (${n})`,
     updating: 'Mise à jour…',
@@ -228,7 +232,8 @@ const UI = {
     settingsNotify: 'Notifications bureau',
     settingsIde: 'IDE',
     settingsIdeNone: 'Désactivé',
-    settingsClaude: 'Boutons Claude Code (Review / Fix)',
+    settingsActionAi: 'Boutons CLI IA (Review / Fix)',
+    settingsActionAiOff: 'Désactivé',
     settingsReposDirs: 'Dossiers de dépôts locaux (un par ligne)',
     settingsReposHint: (n) => (n > 0
       ? `${n} dépôt${n > 1 ? 's' : ''} git local${n > 1 ? 'aux' : ''} détecté${n > 1 ? 's' : ''}.`
@@ -268,6 +273,9 @@ const UI = {
     ciFail: 'CI ✗',
     openLog: (name) => `${name} — ouvrir le log`,
     approved: 'Approuvée',
+    approvedCount: (n) => (n > 1 ? `Approuvée (${n})` : 'Approuvée'),
+    partialApprovals: (n) => `${n} ✓`,
+    approvedByTitle: (list) => `Approuvée par ${list.join(', ')}`,
     changesRequested: 'Changes requested',
     reviewRequired: 'Review requise',
     conflicts: 'Conflits',
@@ -601,11 +609,19 @@ function ciBadges(p, t) {
   return shown;
 }
 
-function reviewBadge(d, t) {
-  if (d === 'APPROVED') return badge('ok', t.approved);
-  if (d === 'CHANGES_REQUESTED') return badge('ko', t.changesRequested);
-  if (d === 'REVIEW_REQUIRED') return badge('neutral', t.reviewRequired);
-  return null;
+function reviewBadges(p, t) {
+  const approvedBy = Array.isArray(p.approvedBy) ? p.approvedBy : [];
+  const approversTitle = approvedBy.length ? t.approvedByTitle(approvedBy) : null;
+  if (p.reviewDecision === 'APPROVED') {
+    return [badge('ok', t.approvedCount(approvedBy.length), approversTitle)];
+  }
+  const out = [];
+  if (approvedBy.length > 0) {
+    out.push(badge('ok', t.partialApprovals(approvedBy.length), approversTitle));
+  }
+  if (p.reviewDecision === 'CHANGES_REQUESTED') out.push(badge('ko', t.changesRequested));
+  else if (p.reviewDecision === 'REVIEW_REQUIRED') out.push(badge('neutral', t.reviewRequired));
+  return out;
 }
 
 const card = (p, fresh, accent, ...kids) =>
@@ -667,13 +683,14 @@ function cardHeader(p, t, caps, { allowCopy = false, claudeAction = null } = {})
       title: t.openInIde(caps.ideLabel || caps.ide),
     }, t));
   }
+  const aiLabel = t.digestAiProviderLabel[caps.actionAi] || 'Claude Code';
   if (caps.claude && claudeAction === 'claude-review') {
     buttons.push(actionButton({
       action: 'claude-review',
       prUrl: p.url,
       iconFn: sparkleIcon,
       label: t.claudeReview,
-      title: t.claudeReviewTitle,
+      title: t.claudeReviewTitle(aiLabel),
     }, t));
   } else if (caps.claude && claudeAction === 'claude-fix' && hasLocal) {
     buttons.push(actionButton({
@@ -681,7 +698,7 @@ function cardHeader(p, t, caps, { allowCopy = false, claudeAction = null } = {})
       prUrl: p.url,
       iconFn: sparkleIcon,
       label: t.claudeFix,
-      title: t.claudeFixTitle,
+      title: t.claudeFixTitle(aiLabel),
     }, t));
   }
   if (allowCopy) buttons.push(slackCopyButton(p, t));
@@ -702,7 +719,7 @@ function myCard(p, fresh, accent, staleDays, t, caps) {
       h('div', { class: 'sub' }, t.updated(ago(p.updatedAt, t))),
       h('div', { class: 'badges' },
         ciBadges(p, t),
-        reviewBadge(p.reviewDecision, t),
+        reviewBadges(p, t),
         p.mergeable === 'CONFLICTING' && badge('ko', t.conflicts),
         p.mergeState === 'BEHIND' && badge('warn', t.behind),
         p.unresolved > 0 && badge('warn', t.unresolved(p.unresolved)),
@@ -769,7 +786,7 @@ function followingCard(p, fresh, accent, staleDays, t, caps) {
       h('div', { class: 'sub' }, t.followingBy(p.author, ago(p.updatedAt, t))),
       h('div', { class: 'badges' },
         ciBadges(p, t),
-        reviewBadge(p.reviewDecision, t),
+        reviewBadges(p, t),
         p.mergeable === 'CONFLICTING' && badge('ko', t.conflicts),
         p.mergeState === 'BEHIND' && badge('warn', t.behind),
         p.unresolved > 0 && badge('warn', t.unresolved(p.unresolved)),
@@ -983,7 +1000,8 @@ function render(s) {
   const caps = {
     ide: s.capabilities?.ide || null,
     ideLabel: s.capabilities?.ideLabel || null,
-    claude: Boolean(s.capabilities?.claude),
+    actionAi: s.capabilities?.actionAi || (s.capabilities?.claude ? 'claude' : 'off'),
+    claude: Boolean(s.capabilities?.claude || (s.capabilities?.actionAi && s.capabilities.actionAi !== 'off')),
     localRepos: new Set(s.capabilities?.localRepos || []),
   };
 
@@ -1909,7 +1927,8 @@ function applySettingsI18n(t) {
   setText('settings-digest-ai-hint', t.settingsDigestAiHint);
   setText('lbl-notify', t.settingsNotify);
   setText('lbl-ide', t.settingsIde);
-  setText('lbl-claude', t.settingsClaude);
+  setText('lbl-action-ai', t.settingsActionAi);
+  setText('opt-action-ai-off', t.settingsActionAiOff);
   setText('lbl-repos-dirs', t.settingsReposDirs);
   setText('settings-cancel', t.settingsCancel);
   const saveBtn = document.getElementById('settings-save');
@@ -1941,7 +1960,7 @@ async function openSettings({ focusDigest = false, focusDigestAi = false } = {})
     document.getElementById('set-digest-filter').value = cfg.digestFilter || '';
     document.getElementById('set-digest-ai').value = cfg.digestAi || 'off';
     document.getElementById('set-notify').checked = Boolean(cfg.notify);
-    document.getElementById('set-claude').checked = Boolean(cfg.claude);
+    document.getElementById('set-action-ai').value = cfg.actionAi || (cfg.claude ? 'claude' : 'off');
     document.getElementById('set-repos-dirs').value = (cfg.reposDirs || []).join('\n');
 
     const ideSel = document.getElementById('set-ide');
@@ -1990,7 +2009,7 @@ async function submitSettings(ev) {
     digestAi: document.getElementById('set-digest-ai').value,
     notify: document.getElementById('set-notify').checked,
     ide: document.getElementById('set-ide').value,
-    claude: document.getElementById('set-claude').checked,
+    actionAi: document.getElementById('set-action-ai').value,
     reposDirs,
   };
 

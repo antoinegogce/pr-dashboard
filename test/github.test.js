@@ -166,7 +166,12 @@ describe('normalize and needsReReview', () => {
         nodes: [{ commit: { oid: 'new-sha', committedDate: '2026-01-02T09:00:00Z', statusCheckRollup: { state: 'SUCCESS', contexts: { nodes: [] } } } }],
       },
       latestReviews: {
-        nodes: [{ author: { login: 'bob' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-01-01T12:00:00Z', commit: { oid: 'old-sha' } }],
+        nodes: [
+          { author: { login: 'bob' }, state: 'CHANGES_REQUESTED', submittedAt: '2026-01-01T12:00:00Z', commit: { oid: 'old-sha' } },
+          { author: { login: 'carol' }, state: 'APPROVED', submittedAt: '2026-01-01T13:00:00Z', commit: { oid: 'new-sha' } },
+          { author: { login: 'dan' }, state: 'APPROVED', submittedAt: '2026-01-01T14:00:00Z', commit: { oid: 'new-sha' } },
+          { author: { login: 'carol' }, state: 'APPROVED', submittedAt: '2026-01-01T15:00:00Z', commit: { oid: 'new-sha' } },
+        ],
       },
       timelineItems: {
         nodes: [{ createdAt: '2026-01-01T11:00:00Z', requestedReviewer: { login: 'bob' } }],
@@ -179,6 +184,7 @@ describe('normalize and needsReReview', () => {
     assert.equal(p.author, 'alice');
     assert.equal(p.isBot, false);
     assert.equal(p.requestedAt, '2026-01-01T11:00:00Z');
+    assert.deepEqual(p.approvedBy, ['carol', 'dan']);
     assert.equal(needsReReview(p), true);
 
     p.myReview.oid = 'new-sha';

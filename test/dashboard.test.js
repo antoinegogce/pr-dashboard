@@ -204,6 +204,7 @@ describe('dashboard following management', () => {
       ide: 'cursor',
       ideLabel: 'Cursor',
       claude: true,
+      actionAi: 'claude',
       localRepos: ['acme/web-app'],
     });
     assert.ok(!JSON.stringify(dash.getState()).includes('/fake/local/web-app'));
@@ -277,6 +278,48 @@ describe('dashboard following management', () => {
       assert.deepEqual(saved.following, ['alice']);
       assert.equal(saved.ide, 'cursor');
       assert.equal(saved.pollSeconds, 180);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('persists recent activity events to events.json and reloads them on startup', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-evt-'));
+    const configFile = path.join(dir, 'config.json');
+    const eventsFile = path.join(dir, 'events.json');
+    fs.writeFileSync(configFile, JSON.stringify({ port: 4747 }), 'utf8');
+
+    let step = 0;
+    const fetchDashboardData = async () => {
+      step += 1;
+      const reviewPr = makePr('alice', 77);
+      return {
+        viewer: { login: 'alex', avatarUrl: null },
+        rateLimit: { cost: 1, remaining: 4999 },
+        mine: [],
+        review: step === 1 ? [] : [reviewPr],
+        reReview: [],
+        followingPrs: [],
+      };
+    };
+
+    try {
+      const dash1 = createDashboard(
+        { port: 4747, pollSeconds: 120, staleDays: 3, notify: false, filter: '', lang: 'en', following: [] },
+        { fetchDashboardData, configFile, logger: { log() {}, error() {} } },
+      );
+      await dash1.poll(); // baseline
+      await dash1.poll(); // triggers 1 review event
+      assert.equal(dash1.getState().events.length, 1);
+      assert.ok(fs.existsSync(eventsFile));
+
+      const dash2 = createDashboard(
+        { port: 4747, pollSeconds: 120, staleDays: 3, notify: false, filter: '', lang: 'en', following: [] },
+        { fetchDashboardData, configFile, logger: { log() {}, error() {} } },
+      );
+      assert.equal(dash2.getState().events.length, 1);
+      assert.equal(dash2.getState().events[0].number, 77);
+      assert.equal(dash2.getState().events[0].kind, 'review');
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

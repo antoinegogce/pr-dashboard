@@ -8,8 +8,10 @@ const path = require('node:path');
 const {
   parseGitHubRepoFromRemote,
   scanReposDirs,
+  createRepoResolver,
   buildClaudePrompt,
   buildIdeCommand,
+  buildAiTerminalCommand,
   buildClaudeTerminalCommand,
   launchAction,
 } = require('../lib/actions');
@@ -67,6 +69,31 @@ describe('actions: remote parsing & repo discovery', () => {
       assert.equal(map.get('acme/web-app'), path.resolve(overrideDir)); // explicit repoPaths wins
       assert.equal(map.get('acme/api-server'), path.resolve(nestedApiDir));
       assert.equal(map.get('acme/design-system'), path.resolve(worktreeDir));
+    } finally {
+      tmp.cleanup();
+    }
+  });
+
+  it('resolves the worktree matching pr.branch and falls back to the main clone', () => {
+    const tmp = makeTempDir();
+    try {
+      const mainDir = path.join(tmp.dir, 'web-app');
+      const wtDir = path.join(tmp.dir, 'web-app-feat');
+      makeFakeGitRepo(mainDir, 'git@github.com:acme/web-app.git');
+      fs.writeFileSync(path.join(mainDir, '.git', 'HEAD'), 'ref: refs/heads/develop\n', 'utf8');
+
+      const wtMeta = path.join(mainDir, '.git', 'worktrees', 'feat');
+      fs.mkdirSync(wtMeta, { recursive: true });
+      fs.writeFileSync(path.join(wtMeta, 'HEAD'), 'ref: refs/heads/feat/worktree-42\n', 'utf8');
+      fs.mkdirSync(wtDir, { recursive: true });
+      fs.writeFileSync(path.join(wtDir, '.git'), `gitdir: ${wtMeta}\n`, 'utf8');
+
+      const resolver = createRepoResolver({ reposDirs: [tmp.dir], repoPaths: {} });
+      assert.equal(resolver.resolve('acme/web-app', 'feat/worktree-42'), path.resolve(wtDir));
+      assert.equal(resolver.resolve('acme/web-app', 'feat/other'), path.resolve(mainDir));
+      assert.equal(resolver.resolve('acme/web-app'), path.resolve(mainDir));
+      assert.equal(resolver.count(), 1);
+      assert.equal(resolver.worktreeCount(), 1);
     } finally {
       tmp.cleanup();
     }
@@ -223,6 +250,37 @@ describe('actions: IDE & terminal command builders', () => {
       const promptFiles = fs.readdirSync(path.join(tmp.dir, 'prompts'));
       assert.ok(promptFiles.some((f) => f.endsWith('.txt')));
       assert.ok(promptFiles.some((f) => f.endsWith('.sh')));
+
+      // Cursor Agent CLI support (actionAi: 'agent') including Windows .ps1 wrapper
+      const agentWin = buildAiTerminalCommand({
+        provider: 'agent',
+        cwd: 'C:\\dev\\web-app',
+        promptFile: 'C:\\tmp\\prompt-2.txt',
+        scriptFile: null,
+        platform: 'win32',
+        finder: (name) => (name === 'agent' ? 'C:\\bin\\agent.ps1' : name === 'wt' ? 'C:\\bin\\wt.exe' : null),
+      });
+      assert.equal(agentWin.command, 'C:\\bin\\wt.exe');
+      assert.ok(agentWin.args.includes('-ExecutionPolicy'));
+      assert.ok(agentWin.args.includes('Bypass'));
+      const decodedAgent = Buffer.from(agentWin.args.at(-1), 'base64').toString('utf16le');
+      assert.ok(decodedAgent.includes("'C:\\bin\\agent.ps1'"));
+
+      const agentRes = launchAction({
+        action: 'claude-review',
+        pr,
+        config: { ide: null, claude: false, actionAi: 'agent' },
+        resolver,
+        spawner,
+        finder: (name) => (name === 'agent' ? '/usr/bin/agent' : name === 'xterm' ? '/usr/bin/xterm' : null),
+        platform: 'linux',
+        dataDir: tmp.dir,
+      });
+      assert.equal(agentRes.ok, true);
+      assert.equal(agentRes.provider, 'agent');
+      const scripts = fs.readdirSync(path.join(tmp.dir, 'prompts')).filter((f) => f.endsWith('.sh')).sort();
+      const latestScript = fs.readFileSync(path.join(tmp.dir, 'prompts', scripts.at(-1)), 'utf8');
+      assert.ok(latestScript.includes('exec agent "$PROMPT_TEXT"'));
     } finally {
       tmp.cleanup();
     }

@@ -160,10 +160,14 @@
         <select id="set-ide"></select>
       </div>
 
-      <label class="checkbox-field">
-        <input id="set-claude" type="checkbox">
-        <span id="lbl-claude">Claude Code buttons (Review / Fix)</span>
-      </label>
+      <div class="field">
+        <label for="set-action-ai" id="lbl-action-ai">AI CLI buttons (Review / Fix)</label>
+        <select id="set-action-ai">
+          <option value="off" id="opt-action-ai-off">Disabled</option>
+          <option value="claude">Claude Code (claude)</option>
+          <option value="agent">Cursor Agent (agent)</option>
+        </select>
+      </div>
 
       <div class="field">
         <label for="set-repos-dirs" id="lbl-repos-dirs">Local repository folders (one per line)</label>

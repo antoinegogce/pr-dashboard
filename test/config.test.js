@@ -10,6 +10,7 @@ const {
   saveFollowing,
   saveConfigPatch,
   validateSettingsUpdate,
+  resolveActionAi,
   normalizeLogin,
   detectLang,
   DEFAULTS,
@@ -222,6 +223,12 @@ describe('config', () => {
     assert.throws(() => validateSettingsUpdate({ pollSeconds: 5 }), (e) => e.statusCode === 400);
     assert.throws(() => validateSettingsUpdate({ ide: 'evil-bin' }), (e) => e.statusCode === 400);
     assert.throws(() => validateSettingsUpdate({ lang: 'de' }), (e) => e.statusCode === 400);
+    assert.throws(() => validateSettingsUpdate({ actionAi: 'unknown' }), (e) => e.statusCode === 400);
+
+    assert.equal(resolveActionAi({ claude: true, actionAi: 'off' }), 'claude');
+    assert.equal(resolveActionAi({ claude: false, actionAi: 'agent' }), 'agent');
+    assert.equal(resolveActionAi({ claude: false, actionAi: 'off' }), 'off');
+    assert.deepEqual(validateSettingsUpdate({ actionAi: 'agent' }), { actionAi: 'agent', claude: false });
 
     const tmp = makeTempConfig({ port: 4747, following: ['alice'], lang: 'fr', ide: 'code' });
     try {

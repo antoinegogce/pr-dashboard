@@ -139,7 +139,8 @@ Example `~/.pr-dashboard/config.json`:
 | `following` | `PRD_FOLLOWING` | `[]` | GitHub usernames to follow (array in JSON or comma-separated in env, max 20; also editable from the UI) |
 | `lang` | `PRD_LANG` | auto | Force UI and notification language (`en` or `fr`) |
 | `ide` | `PRD_IDE` | `null` | Opt-in IDE launcher for local repos: `cursor`, `code`, `code-insiders`, `idea`, `idea64`, `webstorm`, `pycharm`, `goland`, `rider`, `rubymine`, `phpstorm`, `clion`, `zed`, `subl` |
-| `claude` | `PRD_CLAUDE` | `false` | Opt-in interactive **Claude Code** buttons (`Review` on review/re-review cards, `Fix` on your PRs needing attention when a local clone is found) |
+| `claude` | `PRD_CLAUDE` | `false` | Legacy shorthand for `actionAi: "claude"` (kept for backward compatibility) |
+| `actionAi` | `PRD_ACTION_AI` | `"off"` | Opt-in interactive AI CLI buttons (`off`, `claude`, or `agent`) for `Review` on review/re-review cards and `Fix` on your PRs needing attention when a local clone is found |
 | `reposDirs` | `PRD_REPOS_DIRS` | `[]` | Local parent directories scanned (depth 2) to match git remotes to `owner/repo` (array in JSON or path-delimiter-separated in env) |
 | `repoPaths` | — | `{}` | Explicit `"owner/repo": "/path/to/clone"` overrides (takes priority over `reposDirs`) |
 | — | `PRD_CONFIG` | `~/.pr-dashboard/config.json` | Custom path to the JSON config file |
@@ -177,7 +178,7 @@ node server.js test-notify
 - **Hardened HTTP**: enforces a strict Content-Security-Policy (`default-src 'none'`, no inline scripts or styles), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, a static file allowlist, `Host` header validation against DNS rebinding, and `Origin` / `Sec-Fetch-Site` validation on `POST /api/refresh`, `POST /api/following`, `POST /api/action`, `POST /api/update/check`, `POST /api/update`, `POST /api/settings`, `POST /api/digest/refresh`, and `POST /api/digest/summary`.
 - **Safe opt-in local actions**: IDE and Claude Code launchers are disabled by default, allowlist executable names (`lib/actions.js`), only act on PRs present in the current dashboard state, never expose local filesystem paths to the browser API, pass prompts via `0600` temp files (zero shell interpolation, untrusted PR titles omitted), and always launch Claude interactively without skipping permission checks. The optional Daily digest AI summary (`digestAi`, disabled by default) invokes `claude -p --tools ""` (all tools disabled) or `agent -p --mode ask` (read-only) with PR metadata passed over `stdin`.
 - **Safe process control**: `stop` and `status` verify the target via `GET /api/health` (`app === "pr-dashboard"`) before signaling the PID.
-- **Local data only**: PR state is kept in memory; the only files written are `~/.pr-dashboard/dashboard.log`, optional `~/.pr-dashboard/config.json`, optional `0600` `~/.pr-dashboard/digest-summaries.json` cache when AI digest summaries are enabled, and temporary `0600` prompt files under `~/.pr-dashboard/prompts/` when Claude actions are used.
+- **Local data only**: PR state is kept in memory; the only files written are `~/.pr-dashboard/dashboard.log`, optional `~/.pr-dashboard/config.json`, `0600` `~/.pr-dashboard/events.json` (last 50 activity events), optional `0600` `~/.pr-dashboard/digest-summaries.json` cache when AI digest summaries are enabled, and temporary `0600` prompt files under `~/.pr-dashboard/prompts/` when AI CLI actions are used.
 
 ## Troubleshooting
 
