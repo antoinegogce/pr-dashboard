@@ -9,10 +9,12 @@ const {
   parseGitHubRepoFromRemote,
   scanReposDirs,
   createRepoResolver,
+  extractFailedRunIds,
   buildClaudePrompt,
   buildIdeCommand,
   buildAiTerminalCommand,
   buildClaudeTerminalCommand,
+  runGitHubAction,
   launchAction,
 } = require('../lib/actions');
 
@@ -284,5 +286,61 @@ describe('actions: IDE & terminal command builders', () => {
     } finally {
       tmp.cleanup();
     }
+  });
+});
+
+describe('actions: GitHub quick actions', () => {
+  it('extracts unique GitHub Actions run IDs from failedChecks and ignores non-GHA URLs', () => {
+    const ids = extractFailedRunIds([
+      { name: 'unit', url: 'https://github.com/acme/web-app/actions/runs/1001/job/10' },
+      { name: 'lint', url: 'https://github.com/acme/web-app/actions/runs/1001/job/11' },
+      { name: 'e2e', url: 'https://github.com/acme/web-app/actions/runs/2002' },
+      { name: 'jenkins', url: 'https://ci.example.com/job/42' },
+      { name: 'bad', url: 'javascript:alert(1)' },
+    ]);
+    assert.deepEqual(ids, ['1001', '2002']);
+  });
+
+  it('enforces opt-in ghActions and runs gh CLI commands for rerun, update-branch, ready, and draft', async () => {
+    const pr = {
+      repo: 'acme/web-app',
+      number: 42,
+      url: 'https://github.com/acme/web-app/pull/42',
+      failedChecks: [
+        { name: 'unit', url: 'https://github.com/acme/web-app/actions/runs/555/job/1' },
+        { name: 'e2e', url: 'https://github.com/acme/web-app/actions/runs/666/job/2' },
+      ],
+    };
+
+    await assert.rejects(
+      () => runGitHubAction({ action: 'gh-ready', pr, config: { ghActions: false } }),
+      (err) => err.statusCode === 400,
+    );
+
+    const calls = [];
+    const fakeExec = (cmd, args, _opts, cb) => {
+      calls.push([cmd, ...args]);
+      cb(null, 'ok', '');
+    };
+
+    const rerunRes = await runGitHubAction({ action: 'gh-rerun-ci', pr, config: { ghActions: true }, exec: fakeExec });
+    assert.deepEqual(rerunRes.rerunIds, ['555', '666']);
+
+    await runGitHubAction({ action: 'gh-update-branch', pr, config: { ghActions: true }, exec: fakeExec });
+    await runGitHubAction({ action: 'gh-ready', pr, config: { ghActions: true }, exec: fakeExec });
+    await runGitHubAction({ action: 'gh-draft', pr, config: { ghActions: true }, exec: fakeExec });
+
+    assert.deepEqual(calls, [
+      ['gh', 'run', 'rerun', '555', '--failed', '--repo', 'acme/web-app'],
+      ['gh', 'run', 'rerun', '666', '--failed', '--repo', 'acme/web-app'],
+      ['gh', 'pr', 'update-branch', '42', '--repo', 'acme/web-app'],
+      ['gh', 'pr', 'ready', '42', '--repo', 'acme/web-app'],
+      ['gh', 'pr', 'ready', '42', '--undo', '--repo', 'acme/web-app'],
+    ]);
+
+    await assert.rejects(
+      () => runGitHubAction({ action: 'gh-rerun-ci', pr: { ...pr, failedChecks: [] }, config: { ghActions: true }, exec: fakeExec }),
+      (err) => err.statusCode === 400,
+    );
   });
 });

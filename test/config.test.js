@@ -228,7 +228,7 @@ describe('config', () => {
     assert.equal(resolveActionAi({ claude: true, actionAi: 'off' }), 'claude');
     assert.equal(resolveActionAi({ claude: false, actionAi: 'agent' }), 'agent');
     assert.equal(resolveActionAi({ claude: false, actionAi: 'off' }), 'off');
-    assert.deepEqual(validateSettingsUpdate({ actionAi: 'agent' }), { actionAi: 'agent', claude: false });
+    assert.deepEqual(validateSettingsUpdate({ actionAi: 'agent', ghActions: true }), { actionAi: 'agent', claude: false, ghActions: true });
 
     const tmp = makeTempConfig({ port: 4747, following: ['alice'], lang: 'fr', ide: 'code' });
     try {

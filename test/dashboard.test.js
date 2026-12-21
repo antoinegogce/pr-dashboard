@@ -205,6 +205,7 @@ describe('dashboard following management', () => {
       ideLabel: 'Cursor',
       claude: true,
       actionAi: 'claude',
+      ghActions: false,
       localRepos: ['acme/web-app'],
     });
     assert.ok(!JSON.stringify(dash.getState()).includes('/fake/local/web-app'));
@@ -212,6 +213,12 @@ describe('dashboard following management', () => {
     await assert.rejects(
       () => dash.runAction({ action: 'open-ide', prUrl: 'https://example.com/acme/web-app/pull/999' }),
       (err) => err.statusCode === 404,
+    );
+
+    // GitHub quick actions are rejected on PRs that are not in state.mine (e.g. review PRs)
+    await assert.rejects(
+      () => dash.runAction({ action: 'gh-ready', prUrl: pr.url }),
+      (err) => err.statusCode === 400 && /own PRs/i.test(err.message),
     );
 
     const res = await dash.runAction({ action: 'open-ide', prUrl: pr.url });

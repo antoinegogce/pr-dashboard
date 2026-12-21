@@ -44,7 +44,13 @@ const UI = {
     claudeReviewTitle: (name) => `Open ${name} to review this PR`,
     claudeFix: 'Fix',
     claudeFixTitle: (name) => `Open ${name} to fix this PR`,
+    ghRerunTitle: 'Rerun failed GitHub Actions jobs',
+    ghUpdateBranchTitle: 'Update branch with base branch',
+    ghReady: 'Ready',
+    ghReadyTitle: 'Mark PR as ready for review',
+    ghDraftTitle: 'Convert PR to draft',
     actionLaunched: 'Launched',
+    actionDone: 'Done',
     updateLabel: (n) => `Update (${n})`,
     updating: 'Updating…',
     restarting: 'Restarting…',
@@ -72,6 +78,7 @@ const UI = {
     settingsIdeNone: 'Disabled',
     settingsActionAi: 'AI CLI buttons (Review / Fix)',
     settingsActionAiOff: 'Disabled',
+    settingsGhActions: 'GitHub quick actions (Rerun CI / Update branch / Ready-Draft)',
     settingsReposDirs: 'Local repository folders (one per line)',
     settingsReposHint: (n) => (n > 0
       ? `${n} local git repositor${n > 1 ? 'ies' : 'y'} detected.`
@@ -206,7 +213,13 @@ const UI = {
     claudeReviewTitle: (name) => `Lancer ${name} pour reviewer cette PR`,
     claudeFix: 'Fix',
     claudeFixTitle: (name) => `Lancer ${name} pour corriger cette PR`,
+    ghRerunTitle: 'Relancer les jobs GitHub Actions en échec',
+    ghUpdateBranchTitle: 'Mettre la branche à jour avec la branche de base',
+    ghReady: 'Prête',
+    ghReadyTitle: 'Marquer la PR prête pour review',
+    ghDraftTitle: 'Passer la PR en draft',
     actionLaunched: 'Lancé',
+    actionDone: 'Fait',
     updateLabel: (n) => `Mettre à jour (${n})`,
     updating: 'Mise à jour…',
     restarting: 'Redémarrage…',
@@ -234,6 +247,7 @@ const UI = {
     settingsIdeNone: 'Désactivé',
     settingsActionAi: 'Boutons CLI IA (Review / Fix)',
     settingsActionAiOff: 'Désactivé',
+    settingsGhActions: 'Actions rapides GitHub (Relancer CI / Maj branche / Ready-Draft)',
     settingsReposDirs: 'Dossiers de dépôts locaux (un par ligne)',
     settingsReposHint: (n) => (n > 0
       ? `${n} dépôt${n > 1 ? 's' : ''} git local${n > 1 ? 'aux' : ''} détecté${n > 1 ? 's' : ''}.`
@@ -525,6 +539,22 @@ const sparkleIcon = () => svgIcon([
   ['path', { d: 'M8 2.2 9.4 6.6 13.8 8 9.4 9.4 8 13.8 6.6 9.4 2.2 8 6.6 6.6Z' }],
 ]);
 
+const rerunIcon = () => svgIcon([
+  ['path', { d: 'M13.2 8a5.2 5.2 0 1 1-1.4-3.6' }],
+  ['path', { d: 'M13.2 2.4v2.8h-2.8' }],
+]);
+
+const updateBranchIcon = () => svgIcon([
+  ['circle', { cx: '4.5', cy: '4', r: '1.5' }],
+  ['circle', { cx: '4.5', cy: '12', r: '1.5' }],
+  ['circle', { cx: '11.5', cy: '10', r: '1.5' }],
+  ['path', { d: 'M4.5 5.5v5M11.5 8.5V6.5a2 2 0 0 0-2-2H6' }],
+]);
+
+const draftIcon = () => svgIcon([
+  ['path', { d: 'M11.2 2.6 13.4 4.8 6.2 12H4V9.8Z' }],
+]);
+
 const updateIcon = () => svgIcon([
   ['path', { d: 'M8 12.5V3.5M4.5 7 8 3.5 11.5 7' }],
 ]);
@@ -652,8 +682,11 @@ function actionButton({ action, prUrl, iconFn, label, title }, t) {
       if (!res.ok) throw new Error(payload.error || `HTTP ${res.status}`);
 
       btn.replaceChildren(...[checkIcon(), label].filter(Boolean));
-      btn.title = t.actionLaunched;
+      btn.title = action.startsWith('gh-') ? t.actionDone : t.actionLaunched;
       btn.classList.add('done');
+      if (action.startsWith('gh-')) {
+        setTimeout(() => load('GET'), 2500);
+      }
       clearTimeout(resetTimer);
       resetTimer = setTimeout(() => {
         btn.replaceChildren(...[iconFn(), label].filter(Boolean));
@@ -671,9 +704,49 @@ function actionButton({ action, prUrl, iconFn, label, title }, t) {
   return btn;
 }
 
-function cardHeader(p, t, caps, { allowCopy = false, claudeAction = null } = {}) {
+const GHA_RUN_URL_RE = /\/actions\/runs\/\d+(?:\/|$|\?)/;
+const hasRerunableCheck = (p) => (p.failedChecks || []).some((c) => typeof c?.url === 'string' && GHA_RUN_URL_RE.test(c.url));
+
+function cardHeader(p, t, caps, { allowCopy = false, claudeAction = null, allowGhActions = false } = {}) {
   const buttons = [];
   const hasLocal = caps.localRepos.has(p.repo);
+  if (allowGhActions && caps.ghActions) {
+    if ((p.ci === 'FAILURE' || p.ci === 'ERROR') && hasRerunableCheck(p)) {
+      buttons.push(actionButton({
+        action: 'gh-rerun-ci',
+        prUrl: p.url,
+        iconFn: rerunIcon,
+        label: null,
+        title: t.ghRerunTitle,
+      }, t));
+    }
+    if (p.mergeState === 'BEHIND' && p.mergeable !== 'CONFLICTING') {
+      buttons.push(actionButton({
+        action: 'gh-update-branch',
+        prUrl: p.url,
+        iconFn: updateBranchIcon,
+        label: null,
+        title: t.ghUpdateBranchTitle,
+      }, t));
+    }
+    if (p.isDraft) {
+      buttons.push(actionButton({
+        action: 'gh-ready',
+        prUrl: p.url,
+        iconFn: checkIcon,
+        label: t.ghReady,
+        title: t.ghReadyTitle,
+      }, t));
+    } else if (p.category !== 'ready') {
+      buttons.push(actionButton({
+        action: 'gh-draft',
+        prUrl: p.url,
+        iconFn: draftIcon,
+        label: null,
+        title: t.ghDraftTitle,
+      }, t));
+    }
+  }
   if (caps.ide && hasLocal) {
     buttons.push(actionButton({
       action: 'open-ide',
@@ -711,6 +784,7 @@ function myCard(p, fresh, accent, staleDays, t, caps) {
   const header = cardHeader(p, t, caps, {
     allowCopy: p.category === 'waiting',
     claudeAction: p.category === 'fix' ? 'claude-fix' : null,
+    allowGhActions: true,
   });
   return card(p, fresh, accent,
     h('div', { class: 'body' },
@@ -1002,6 +1076,7 @@ function render(s) {
     ideLabel: s.capabilities?.ideLabel || null,
     actionAi: s.capabilities?.actionAi || (s.capabilities?.claude ? 'claude' : 'off'),
     claude: Boolean(s.capabilities?.claude || (s.capabilities?.actionAi && s.capabilities.actionAi !== 'off')),
+    ghActions: Boolean(s.capabilities?.ghActions),
     localRepos: new Set(s.capabilities?.localRepos || []),
   };
 
@@ -1929,6 +2004,7 @@ function applySettingsI18n(t) {
   setText('lbl-ide', t.settingsIde);
   setText('lbl-action-ai', t.settingsActionAi);
   setText('opt-action-ai-off', t.settingsActionAiOff);
+  setText('lbl-gh-actions', t.settingsGhActions);
   setText('lbl-repos-dirs', t.settingsReposDirs);
   setText('settings-cancel', t.settingsCancel);
   const saveBtn = document.getElementById('settings-save');
@@ -1961,6 +2037,7 @@ async function openSettings({ focusDigest = false, focusDigestAi = false } = {})
     document.getElementById('set-digest-ai').value = cfg.digestAi || 'off';
     document.getElementById('set-notify').checked = Boolean(cfg.notify);
     document.getElementById('set-action-ai').value = cfg.actionAi || (cfg.claude ? 'claude' : 'off');
+    document.getElementById('set-gh-actions').checked = Boolean(cfg.ghActions);
     document.getElementById('set-repos-dirs').value = (cfg.reposDirs || []).join('\n');
 
     const ideSel = document.getElementById('set-ide');
@@ -2010,6 +2087,7 @@ async function submitSettings(ev) {
     notify: document.getElementById('set-notify').checked,
     ide: document.getElementById('set-ide').value,
     actionAi: document.getElementById('set-action-ai').value,
+    ghActions: document.getElementById('set-gh-actions').checked,
     reposDirs,
   };
 
