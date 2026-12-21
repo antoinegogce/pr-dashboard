@@ -15,6 +15,11 @@ const UI = {
     unreachable: (msg) => `Cannot reach local server (${msg}). Is it running?`,
     filterLabel: 'Filter by repository',
     allRepos: 'All repos',
+    searchPlaceholder: 'Search title, #number, branch, ticket, @author…',
+    searchLabel: 'Search pull requests',
+    searchClear: 'Clear search',
+    ticketOpenTitle: (key) => `Open ${key}`,
+    ticketFilterTitle: (key) => `Filter all PRs for ${key}`,
     reviewTitle: (n) => `Waiting for your review (${n})`,
     reviewEmpty: 'Nobody is waiting on you 🎉',
     botsTitle: (n) => `Bots (${n})`,
@@ -68,6 +73,8 @@ const UI = {
     settingsPoll: 'Poll interval (s)',
     settingsStale: 'Stale threshold (d)',
     settingsFilter: 'GitHub search filter',
+    settingsTicketUrl: 'Ticket URL template',
+    settingsTicketUrlHint: 'Optional, e.g. https://jira.example.com/browse/{key} — makes ticket pills clickable.',
     settingsDigestFilter: 'Daily digest scope',
     settingsDigestFilterHint: 'e.g. org:acme (falls back to main filter if it contains org: or repo:)',
     settingsDigestAi: 'Daily digest AI summary',
@@ -184,6 +191,11 @@ const UI = {
     unreachable: (msg) => `Impossible de joindre le serveur local (${msg}). Il est lancé ?`,
     filterLabel: 'Filtrer par dépôt',
     allRepos: 'Tous les repos',
+    searchPlaceholder: 'Chercher titre, #numéro, branche, ticket, @auteur…',
+    searchLabel: 'Rechercher dans les PR',
+    searchClear: 'Effacer la recherche',
+    ticketOpenTitle: (key) => `Ouvrir ${key}`,
+    ticketFilterTitle: (key) => `Filtrer toutes les PR du ticket ${key}`,
     reviewTitle: (n) => `On m'attend en review (${n})`,
     reviewEmpty: 'Personne ne t’attend 🎉',
     botsTitle: (n) => `Bots (${n})`,
@@ -237,6 +249,8 @@ const UI = {
     settingsPoll: 'Rafraîchissement (s)',
     settingsStale: 'Inactivité (j)',
     settingsFilter: 'Filtre de recherche GitHub',
+    settingsTicketUrl: 'Modèle d’URL de ticket',
+    settingsTicketUrlHint: 'Optionnel, ex. https://jira.example.com/browse/{key} — rend les pilules de ticket cliquables.',
     settingsDigestFilter: 'Périmètre Revue de presse',
     settingsDigestFilterHint: 'ex. org:acme (utilise le filtre principal s’il contient org: ou repo:)',
     settingsDigestAi: 'Résumé IA de la revue de presse',
@@ -373,6 +387,7 @@ let currentTheme = loadStoredTheme();
 let activeView = 'dashboard';
 let selectedRepo = null;
 let selectedFollowUser = null;
+let searchQuery = '';
 let lastState = null;
 let requestSeq = 0;
 let mutatingFollowing = false;
@@ -456,6 +471,91 @@ function h(tag, props, ...kids) {
 
 // Allow only http(s) URLs (CI logs may live outside GitHub).
 const safeUrl = (u) => (typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null);
+function ticketUrl(key, template) {
+  if (!key || typeof template !== 'string' || !template.includes('{key}')) return null;
+  return safeUrl(template.replace(/\{key\}/g, encodeURIComponent(key)));
+}
+function setSearchQuery(q) {
+  searchQuery = String(q || '');
+  const input = document.getElementById('search-input');
+  if (input && input.value !== searchQuery) input.value = searchQuery;
+  updateSearchControls();
+  if (lastState) render(lastState);
+}
+function updateSearchControls() {
+  const hasQuery = Boolean(searchQuery.trim());
+  const clearBtn = document.getElementById('search-clear');
+  const kbd = document.getElementById('search-kbd');
+  if (clearBtn) clearBtn.hidden = !hasQuery;
+  if (kbd) kbd.hidden = hasQuery;
+}
+function matchesSearch(item, tokens) {
+  if (!tokens.length) return true;
+  const hay = [
+    item.title,
+    item.number != null ? `#${item.number}` : '',
+    item.repo,
+    item.branch,
+    item.ticket,
+    item.author ? `@${item.author}` : '',
+    item.message,
+    ...(item.reviewers || []).map((r) => `@${r}`),
+  ].filter(Boolean).join(' ').toLowerCase();
+  return tokens.every((tok) => hay.includes(tok));
+}
+function ticketBadges(p, t, ticketCtx) {
+  if (!p.ticket) return [];
+  const key = p.ticket;
+  const count = ticketCtx?.counts?.get(key) || 1;
+  const url = ticketUrl(key, ticketCtx?.template);
+  const activeFilter = searchQuery.trim().toLowerCase() === key.toLowerCase();
+  const toggleTicketFilter = () => setSearchQuery(activeFilter ? '' : key);
+
+  if (url) {
+    const out = [
+      h('a', {
+        class: 'ticket-pill',
+        href: url,
+        target: '_blank',
+        rel: 'noopener noreferrer',
+        title: t.ticketOpenTitle(key),
+      }, `${key} ↗`),
+    ];
+    if (count > 1) {
+      const filterBtn = h('button', {
+        type: 'button',
+        class: `ticket-filter-btn${activeFilter ? ' active' : ''}`,
+        title: t.ticketFilterTitle(key),
+        'aria-pressed': String(activeFilter),
+      }, `${count} PR`);
+      filterBtn.addEventListener('click', toggleTicketFilter);
+      out.push(filterBtn);
+    }
+    return out;
+  }
+
+  const btn = h('button', {
+    type: 'button',
+    class: 'ticket-pill',
+    title: t.ticketFilterTitle(key),
+    'aria-pressed': String(activeFilter),
+  }, count > 1 ? `${key} · ${count}` : key);
+  btn.addEventListener('click', toggleTicketFilter);
+  return [btn];
+}
+function digestTicketEl(key, t) {
+  const url = ticketUrl(key, lastState?.ticketUrlTemplate);
+  if (url) {
+    return h('a', {
+      class: 'digest-ticket-pill',
+      href: url,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      title: t.ticketOpenTitle(key),
+    }, `${key} ↗`);
+  }
+  return h('span', { class: 'digest-ticket-pill' }, key);
+}
 const badge = (cls, text, title) => h('span', { class: `badge ${cls}`, title }, text);
 const linkBadge = (cls, text, url, title) => (safeUrl(url)
   ? h('a', { class: `badge ${cls}`, href: safeUrl(url), target: '_blank', rel: 'noopener noreferrer', title }, text)
@@ -779,7 +879,7 @@ function cardHeader(p, t, caps, { allowCopy = false, claudeAction = null, allowG
   return h('div', { class: 'repo-row' }, repoLine(p), h('div', { class: 'card-actions' }, ...buttons));
 }
 
-function myCard(p, fresh, accent, staleDays, t, caps) {
+function myCard(p, fresh, accent, staleDays, t, caps, ticketCtx) {
   const idle = days(p.updatedAt);
   const header = cardHeader(p, t, caps, {
     allowCopy: p.category === 'waiting',
@@ -792,6 +892,7 @@ function myCard(p, fresh, accent, staleDays, t, caps) {
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.updated(ago(p.updatedAt, t))),
       h('div', { class: 'badges' },
+        ticketBadges(p, t, ticketCtx),
         ciBadges(p, t),
         reviewBadges(p, t),
         p.mergeable === 'CONFLICTING' && badge('ko', t.conflicts),
@@ -804,7 +905,7 @@ function myCard(p, fresh, accent, staleDays, t, caps) {
   );
 }
 
-function reviewCard(p, fresh, staleDays, t, caps) {
+function reviewCard(p, fresh, staleDays, t, caps, ticketCtx) {
   const since = p.requestedAt || p.createdAt;
   const waited = days(since);
   return card(p, fresh, p.isBot ? 'gray' : 'blue',
@@ -814,6 +915,7 @@ function reviewCard(p, fresh, staleDays, t, caps) {
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.requestedBy(p.author, ago(since, t))),
       h('div', { class: 'badges' },
+        ticketBadges(p, t, ticketCtx),
         !p.isBot && waited >= staleDays && badge('ko', t.waitingSince(waited)),
         p.isDraft && badge('neutral', t.draft),
         ciBadges(p, t),
@@ -823,7 +925,7 @@ function reviewCard(p, fresh, staleDays, t, caps) {
   );
 }
 
-function reReviewCard(p, fresh, t, caps) {
+function reReviewCard(p, fresh, t, caps, ticketCtx) {
   const [cls, label] = t.myReview[p.myReview?.state] || t.myReview.fallback;
   return card(p, fresh, 'amber',
     avatarEl(p.author, p.authorAvatar),
@@ -832,6 +934,7 @@ function reReviewCard(p, fresh, t, caps) {
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.newCommits(p.author, ago(p.headAt || p.updatedAt, t))),
       h('div', { class: 'badges' },
+        ticketBadges(p, t, ticketCtx),
         badge(cls, label),
         p.isDraft && badge('neutral', t.draft),
         ciBadges(p, t),
@@ -849,7 +952,7 @@ function followingCategory(p) {
   return 'waiting';
 }
 
-function followingCard(p, fresh, accent, staleDays, t, caps) {
+function followingCard(p, fresh, accent, staleDays, t, caps, ticketCtx) {
   const idle = days(p.updatedAt);
   const category = followingCategory(p);
   return card(p, fresh, accent,
@@ -859,6 +962,7 @@ function followingCard(p, fresh, accent, staleDays, t, caps) {
       link('title', p.url, p.title),
       h('div', { class: 'sub' }, t.followingBy(p.author, ago(p.updatedAt, t))),
       h('div', { class: 'badges' },
+        ticketBadges(p, t, ticketCtx),
         ciBadges(p, t),
         reviewBadges(p, t),
         p.mergeable === 'CONFLICTING' && badge('ko', t.conflicts),
@@ -1027,6 +1131,15 @@ function render(s) {
   followInput.setAttribute('aria-label', t.followingInputLabel);
   if (!mutatingFollowing) document.getElementById('following-add').textContent = t.followingAdd;
 
+  const searchInput = document.getElementById('search-input');
+  if (searchInput) {
+    searchInput.placeholder = t.searchPlaceholder;
+    searchInput.setAttribute('aria-label', t.searchLabel);
+  }
+  const searchClearBtn = document.getElementById('search-clear');
+  if (searchClearBtn) searchClearBtn.setAttribute('aria-label', t.searchClear);
+  updateSearchControls();
+
   const err = document.getElementById('error');
   err.hidden = !s.error;
   err.textContent = s.error ? t.fetchError(s.error) : '';
@@ -1067,7 +1180,8 @@ function render(s) {
 
   renderRepoFilter(s, t);
 
-  const matchRepo = (item) => !selectedRepo || item.repo === selectedRepo;
+  const searchTokens = searchQuery.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matchRepo = (item) => (!selectedRepo || item.repo === selectedRepo) && matchesSearch(item, searchTokens);
   const filteredEvents = (s.events || []).filter(matchRepo);
   const fresh = new Set((s.events || []).filter((e) => Date.now() - new Date(e.at) < FRESH_MS).map((e) => e.url));
   const staleDays = s.staleDays ?? 3;
@@ -1080,24 +1194,36 @@ function render(s) {
     localRepos: new Set(s.capabilities?.localRepos || []),
   };
 
+  // Count unique PRs per ticket across all open lists to highlight multi-repo tickets
+  const ticketCounts = new Map();
+  const seenTicketUrls = new Set();
+  for (const list of [allMine, allReview, allReReview, s.followingPrs || []]) {
+    for (const p of list) {
+      if (!p.ticket || (p.url && seenTicketUrls.has(p.url))) continue;
+      if (p.url) seenTicketUrls.add(p.url);
+      ticketCounts.set(p.ticket, (ticketCounts.get(p.ticket) || 0) + 1);
+    }
+  }
+  const ticketCtx = { template: s.ticketUrlTemplate || '', counts: ticketCounts };
+
   // Review requests: humans first (oldest waiting first), bots folded separately
   const review = allReview.filter(matchRepo).sort((a, b) => new Date(a.requestedAt || a.createdAt) - new Date(b.requestedAt || b.createdAt));
   const humans = review.filter((p) => !p.isBot);
   const bots = review.filter((p) => p.isBot);
   document.getElementById('review-title').textContent = t.reviewTitle(humans.length);
   document.getElementById('review').replaceChildren(
-    ...(humans.length ? humans.map((p) => reviewCard(p, fresh, staleDays, t, caps)) : emptyMsg(t.reviewEmpty)),
+    ...(humans.length ? humans.map((p) => reviewCard(p, fresh, staleDays, t, caps, ticketCtx)) : emptyMsg(t.reviewEmpty)),
   );
   document.getElementById('bots-wrap').hidden = !bots.length;
   document.getElementById('bots-title').textContent = t.botsTitle(bots.length);
-  document.getElementById('bots').replaceChildren(...bots.map((p) => reviewCard(p, fresh, staleDays, t, caps)));
+  document.getElementById('bots').replaceChildren(...bots.map((p) => reviewCard(p, fresh, staleDays, t, caps, ticketCtx)));
 
   // Re-reviews: PRs where you requested changes first, then newest commits
   const rank = (p) => (p.myReview?.state === 'CHANGES_REQUESTED' ? 0 : 1);
   const reReview = allReReview.filter(matchRepo).sort((a, b) => rank(a) - rank(b) || byDate('headAt', -1)(a, b));
   document.getElementById('rereview-title').textContent = t.rereviewTitle(reReview.length);
   document.getElementById('rereview').replaceChildren(
-    ...(reReview.length ? reReview.map((p) => reReviewCard(p, fresh, t, caps)) : emptyMsg(t.rereviewEmpty)),
+    ...(reReview.length ? reReview.map((p) => reReviewCard(p, fresh, t, caps, ticketCtx)) : emptyMsg(t.rereviewEmpty)),
   );
 
   // My PRs: four columns, most recently updated first
@@ -1107,7 +1233,7 @@ function render(s) {
     const items = mine.filter((p) => p.category === c.id);
     return h('div', { class: 'col' },
       h('h3', null, h('span', { class: `dot ${c.cls}` }), t.columns[c.id], h('span', { class: 'count' }, items.length)),
-      items.length ? items.map((p) => myCard(p, fresh, c.accent, staleDays, t, caps)) : h('div', { class: 'empty' }, '—'),
+      items.length ? items.map((p) => myCard(p, fresh, c.accent, staleDays, t, caps, ticketCtx)) : h('div', { class: 'empty' }, '—'),
     );
   }));
 
@@ -1166,7 +1292,7 @@ function render(s) {
       const items = visibleFollowingPrs.filter((p) => followingCategory(p) === c.id);
       return h('div', { class: 'col' },
         h('h3', null, h('span', { class: `dot ${c.cls}` }), t.columns[c.id], h('span', { class: 'count' }, items.length)),
-        items.length ? items.map((p) => followingCard(p, fresh, c.accent, staleDays, t, caps)) : h('div', { class: 'empty' }, '—'),
+        items.length ? items.map((p) => followingCard(p, fresh, c.accent, staleDays, t, caps, ticketCtx)) : h('div', { class: 'empty' }, '—'),
       );
     }));
   }
@@ -1434,7 +1560,7 @@ function digestRow(p, { showRepo, showTicket, multiDay }, t) {
     h('div', { class: 'digest-row-body' },
       h('div', { class: 'digest-row-top' },
         showRepo && h('span', { class: 'digest-repo-pill', title: p.repo }, short(p.repo)),
-        showTicket && p.ticket && h('span', { class: 'digest-ticket-pill' }, p.ticket),
+        showTicket && p.ticket && digestTicketEl(p.ticket, t),
         link('digest-pr-link', p.url, p.title),
         h('span', { class: 'digest-pr-num' }, `#${p.number}`),
       ),
@@ -1798,7 +1924,7 @@ function renderDigest() {
           h('div', { class: 'digest-group-header' },
             h('h3', { class: 'digest-group-title', title: g.titleAttr },
               digestGroupBy === 'ticket' && !g.isTicketless
-                ? h('span', { class: 'digest-ticket-pill' }, g.label)
+                ? digestTicketEl(g.label, t)
                 : g.label,
             ),
             h('span', { class: 'digest-group-meta' }, metaText),
@@ -1995,6 +2121,8 @@ function applySettingsI18n(t) {
   setText('lbl-poll', t.settingsPoll);
   setText('lbl-stale', t.settingsStale);
   setText('lbl-filter', t.settingsFilter);
+  setText('lbl-ticket-url', t.settingsTicketUrl);
+  setText('settings-ticket-url-hint', t.settingsTicketUrlHint);
   setText('lbl-digest-filter', t.settingsDigestFilter);
   setText('settings-digest-filter-hint', t.settingsDigestFilterHint);
   setText('lbl-digest-ai', t.settingsDigestAi);
@@ -2033,6 +2161,7 @@ async function openSettings({ focusDigest = false, focusDigestAi = false } = {})
     document.getElementById('set-poll').value = String(cfg.pollSeconds ?? 120);
     document.getElementById('set-stale').value = String(cfg.staleDays ?? 3);
     document.getElementById('set-filter').value = cfg.filter || '';
+    document.getElementById('set-ticket-url').value = cfg.ticketUrlTemplate || '';
     document.getElementById('set-digest-filter').value = cfg.digestFilter || '';
     document.getElementById('set-digest-ai').value = cfg.digestAi || 'off';
     document.getElementById('set-notify').checked = Boolean(cfg.notify);
@@ -2082,6 +2211,7 @@ async function submitSettings(ev) {
     pollSeconds: Number(document.getElementById('set-poll').value),
     staleDays: Number(document.getElementById('set-stale').value),
     filter: document.getElementById('set-filter').value.trim(),
+    ticketUrlTemplate: document.getElementById('set-ticket-url').value.trim(),
     digestFilter: document.getElementById('set-digest-filter').value.trim(),
     digestAi: document.getElementById('set-digest-ai').value,
     notify: document.getElementById('set-notify').checked,
@@ -2204,17 +2334,52 @@ function isTypingTarget(el) {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
 }
 
+document.getElementById('search-input').addEventListener('input', (ev) => {
+  searchQuery = ev.target.value;
+  updateSearchControls();
+  if (lastState) render(lastState);
+});
+document.getElementById('search-input').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    ev.preventDefault();
+    if (searchQuery) setSearchQuery('');
+    ev.target.blur();
+  }
+});
+document.getElementById('search-clear').addEventListener('click', () => {
+  setSearchQuery('');
+  document.getElementById('search-input').focus();
+});
+
 document.addEventListener('keydown', (ev) => {
   if (document.getElementById('settings-dialog')?.open) return;
+  if ((ev.key === 'k' || ev.key === 'K') && (ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+    ev.preventDefault();
+    if (activeView !== 'dashboard') setActiveView('dashboard');
+    const input = document.getElementById('search-input');
+    input?.focus();
+    input?.select();
+    return;
+  }
   if (isTypingTarget(document.activeElement)) return;
-  if (ev.key === 'Escape') {
+  if (ev.key === '/' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    ev.preventDefault();
+    if (activeView !== 'dashboard') setActiveView('dashboard');
+    const input = document.getElementById('search-input');
+    input?.focus();
+    input?.select();
+  } else if (ev.key === '1' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    setActiveView('dashboard');
+  } else if (ev.key === '2' && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+    setActiveView('digest');
+  } else if (ev.key === 'Escape') {
     if (activeView === 'digest' && digestSelectedRepo) {
       digestSelectedRepo = null;
       renderDigest();
-    } else if (activeView === 'dashboard' && (selectedRepo || selectedFollowUser) && lastState) {
+    } else if (activeView === 'dashboard' && (selectedRepo || selectedFollowUser || searchQuery) && lastState) {
       selectedRepo = null;
       selectedFollowUser = null;
-      render(lastState);
+      setSearchQuery('');
     }
   } else if ((ev.key === 'r' || ev.key === 'R') && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
     ev.preventDefault();

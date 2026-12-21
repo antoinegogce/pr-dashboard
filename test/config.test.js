@@ -11,6 +11,7 @@ const {
   saveConfigPatch,
   validateSettingsUpdate,
   resolveActionAi,
+  isValidTicketUrlTemplate,
   normalizeLogin,
   detectLang,
   DEFAULTS,
@@ -229,6 +230,19 @@ describe('config', () => {
     assert.equal(resolveActionAi({ claude: false, actionAi: 'agent' }), 'agent');
     assert.equal(resolveActionAi({ claude: false, actionAi: 'off' }), 'off');
     assert.deepEqual(validateSettingsUpdate({ actionAi: 'agent', ghActions: true }), { actionAi: 'agent', claude: false, ghActions: true });
+
+    assert.equal(isValidTicketUrlTemplate(''), true);
+    assert.equal(isValidTicketUrlTemplate('https://jira.example.com/browse/{key}'), true);
+    assert.equal(isValidTicketUrlTemplate('https://jira.example.com/browse/'), false);
+    assert.equal(isValidTicketUrlTemplate('javascript:alert("{key}")'), false);
+    assert.deepEqual(
+      validateSettingsUpdate({ ticketUrlTemplate: ' https://jira.example.com/browse/{key} ' }),
+      { ticketUrlTemplate: 'https://jira.example.com/browse/{key}' },
+    );
+    assert.throws(
+      () => validateSettingsUpdate({ ticketUrlTemplate: 'javascript:alert({key})' }),
+      (e) => e.statusCode === 400,
+    );
 
     const tmp = makeTempConfig({ port: 4747, following: ['alice'], lang: 'fr', ide: 'code' });
     try {

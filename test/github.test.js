@@ -152,7 +152,7 @@ describe('normalize and needsReReview', () => {
       id: 'PR_1',
       url: 'https://example.com/acme/web-app/pull/10',
       number: 10,
-      title: 'Improve caching',
+      title: 'APP-142: Improve caching',
       headRefName: 'feat/caching',
       isDraft: false,
       createdAt: '2026-01-01T10:00:00Z',
@@ -181,6 +181,7 @@ describe('normalize and needsReReview', () => {
     const p = normalize(node, 'bob');
     assert.equal(p.repo, 'acme/web-app');
     assert.equal(p.branch, 'feat/caching');
+    assert.equal(p.ticket, 'APP-142');
     assert.equal(p.author, 'alice');
     assert.equal(p.isBot, false);
     assert.equal(p.requestedAt, '2026-01-01T11:00:00Z');

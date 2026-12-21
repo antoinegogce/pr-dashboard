@@ -52,9 +52,52 @@ main { padding: 20px 24px 40px; max-width: 1600px; margin: 0 auto; }
   border: 1px solid var(--red); color: var(--red); background: var(--panel);
   border-radius: 8px; padding: 10px 14px; margin-bottom: 18px; white-space: pre-wrap; font-size: 13px;
 }
+.search-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin-bottom: 18px;
+}
+.search-box {
+  position: relative; display: inline-flex; align-items: center; flex: 0 1 320px; min-width: 220px;
+}
+.search-box input {
+  width: 100%; font: inherit; font-size: 13px; padding: 5px 30px 5px 10px; border-radius: 6px;
+  border: 1px solid var(--border); background: var(--panel); color: var(--text);
+}
+.search-box input:focus { outline: none; border-color: var(--blue); }
+.search-box input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+.search-kbd {
+  position: absolute; right: 8px; pointer-events: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px; line-height: 16px; padding: 0 5px; border-radius: 4px;
+  border: 1px solid var(--border); color: var(--muted); background: var(--bg);
+}
+.search-clear {
+  position: absolute; right: 4px; padding: 0 5px; height: 22px; line-height: 20px;
+  border: 0; background: transparent; color: var(--muted); font-size: 15px;
+}
+.search-clear:hover { color: var(--text); background: transparent; }
+.search-bar .repo-filter { margin-bottom: 0; }
 .repo-filter {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 18px;
 }
+.ticket-pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  font-size: 11px; font-weight: 600; padding: 0 7px; line-height: 18px; border-radius: 999px;
+  background: var(--fresh); border: 1px solid var(--blue); color: var(--blue);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-decoration: none; cursor: pointer;
+}
+.ticket-pill:hover { text-decoration: underline; }
+.ticket-filter-btn {
+  display: inline-flex; align-items: center;
+  font-size: 11px; font-weight: 600; padding: 0 6px; line-height: 18px; border-radius: 999px;
+  background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+  cursor: pointer;
+}
+.ticket-filter-btn:hover, .ticket-filter-btn.active {
+  border-color: var(--blue); color: var(--blue); background: var(--fresh);
+}
+a.digest-ticket-pill { text-decoration: none; }
+a.digest-ticket-pill:hover { text-decoration: underline; }
 .repo-filter[hidden] { display: none; }
 .chip {
   font-size: 12px; padding: 3px 10px; border-radius: 999px;

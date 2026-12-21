@@ -142,6 +142,7 @@ Example `~/.pr-dashboard/config.json`:
 | `claude` | `PRD_CLAUDE` | `false` | Legacy shorthand for `actionAi: "claude"` (kept for backward compatibility) |
 | `actionAi` | `PRD_ACTION_AI` | `"off"` | Opt-in interactive AI CLI buttons (`off`, `claude`, or `agent`) for `Review` on review/re-review cards and `Fix` on your PRs needing attention when a local clone is found |
 | `ghActions` | `PRD_GH_ACTIONS` | `false` | Opt-in 1-click GitHub quick actions on your own PRs via `gh` (rerun failed CI jobs, update branch, mark ready for review / convert to draft) |
+| `ticketUrlTemplate` | `PRD_TICKET_URL_TEMPLATE` | `""` | Optional issue tracker URL template containing `{key}` (e.g. `https://jira.example.com/browse/{key}`) to make detected ticket pills clickable |
 | `reposDirs` | `PRD_REPOS_DIRS` | `[]` | Local parent directories scanned (depth 2) to match git remotes to `owner/repo` (array in JSON or path-delimiter-separated in env) |
 | `repoPaths` | — | `{}` | Explicit `"owner/repo": "/path/to/clone"` overrides (takes priority over `reposDirs`) |
 | — | `PRD_CONFIG` | `~/.pr-dashboard/config.json` | Custom path to the JSON config file |

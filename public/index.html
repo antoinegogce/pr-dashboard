@@ -26,7 +26,14 @@
 <main>
   <div id="view-dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
   <div class="error" id="error" hidden></div>
-  <nav class="repo-filter" id="repo-filter" aria-label="Filter by repository" hidden></nav>
+  <div class="search-bar">
+    <div class="search-box">
+      <input id="search-input" type="search" placeholder="Search PRs, #number, branch, ticket, @author…" autocomplete="off" spellcheck="false" aria-label="Search pull requests">
+      <kbd class="search-kbd" id="search-kbd" aria-hidden="true">/</kbd>
+      <button id="search-clear" class="search-clear" type="button" aria-label="Clear search" hidden>×</button>
+    </div>
+    <nav class="repo-filter" id="repo-filter" aria-label="Filter by repository" hidden></nav>
+  </div>
 
   <section>
     <h2 id="review-title">Waiting for your review</h2>
@@ -131,6 +138,12 @@
       <div class="field">
         <label for="set-filter" id="lbl-filter">GitHub search filter</label>
         <input id="set-filter" type="text" placeholder="org:acme" maxlength="200" autocomplete="off" spellcheck="false">
+      </div>
+
+      <div class="field">
+        <label for="set-ticket-url" id="lbl-ticket-url">Ticket URL template</label>
+        <input id="set-ticket-url" type="text" placeholder="https://jira.example.com/browse/{key}" maxlength="250" autocomplete="off" spellcheck="false">
+        <div class="field-hint" id="settings-ticket-url-hint"></div>
       </div>
 
       <div class="field">
