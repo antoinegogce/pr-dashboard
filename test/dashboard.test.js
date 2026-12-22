@@ -28,7 +28,7 @@ describe('dashboard following management', () => {
     const seenFollowing = [];
     const fetchFollowingPrs = async (_filter, following) => {
       seenFollowing.push([...following]);
-      return following.map((author, i) => makePr(author, i + 1));
+      return { prs: following.map((author, i) => makePr(author, i + 1)), total: following.length };
     };
     const fetchDashboardData = async (_filter, { following }) => ({
       viewer: { login: 'alex', avatarUrl: null },
@@ -36,7 +36,7 @@ describe('dashboard following management', () => {
       mine: [],
       review: [],
       reReview: [],
-      followingPrs: await fetchFollowingPrs(_filter, following),
+      followingPrs: (await fetchFollowingPrs(_filter, following)).prs,
     });
 
     try {
@@ -103,7 +103,7 @@ describe('dashboard following management', () => {
 
     const fetchFollowingPrs = async (_filter, following) => {
       await followFetchGate;
-      return following.map((author, i) => makePr(author, i + 10));
+      return { prs: following.map((author, i) => makePr(author, i + 10)), total: following.length };
     };
 
     const dash = createDashboard(
@@ -330,5 +330,126 @@ describe('dashboard following management', () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  const silent = { log() {}, error() {} };
+  const baseConfig = (extra = {}) => ({ port: 4747, pollSeconds: 120, staleDays: 3, notify: true, filter: '', lang: 'en', following: [], ...extra });
+  const baseData = (extra = {}) => ({
+    viewer: { login: 'alex', avatarUrl: null }, rateLimit: { cost: 1, remaining: 4999 }, mine: [], review: [], reReview: [], followingPrs: [], ...extra,
+  });
+
+  it('keeps a PR ready, without notifying again, while GitHub recomputes mergeability', async () => {
+    const notified = [];
+    const mine = (mergeable, mergeState, category) => [{
+      ...makePr('alex', 5), headOid: 'sha-1', ci: 'SUCCESS', isDraft: false, reviewDecision: 'APPROVED', unresolved: 0, failedChecks: [], reasons: [], mergeable, mergeState, category,
+    }];
+    const clean = mine('MERGEABLE', 'CLEAN', 'ready');
+    const unknown = mine('UNKNOWN', 'UNKNOWN', 'waiting');
+    const polls = [unknown, clean, unknown, unknown, clean];
+    const dash = createDashboard(baseConfig(), {
+      fetchDashboardData: async () => baseData({ mine: polls.shift() }),
+      notifier: { notifyEvents: (events) => notified.push(...events.map((e) => e.message)) },
+      logger: silent,
+    });
+    const categories = [];
+    while (polls.length) {
+      await dash.poll();
+      categories.push(dash.getState().mine[0].category);
+    }
+    assert.deepEqual(categories, ['waiting', 'ready', 'ready', 'ready', 'ready']);
+    assert.deepEqual(notified, []);
+  });
+
+  it('does not notify PRs that only appear because the filter changed', async () => {
+    const notified = [];
+    let extra = [];
+    const dash = createDashboard(baseConfig({ filter: 'org:acme' }), {
+      fetchDashboardData: async (filter) => baseData({ review: filter ? [] : [makePr('alice', 1), makePr('bob', 2), ...extra] }),
+      notifier: { notifyEvents: (events) => notified.push(...events.map((e) => e.number)) },
+      logger: silent,
+    });
+    await dash.poll();
+    const { state } = await dash.updateSettings({ filter: '' });
+    assert.equal(state.review.length, 2);
+    assert.deepEqual(notified, []);
+
+    extra = [makePr('carol', 3)];
+    await dash.poll();
+    assert.deepEqual(notified, [3]);
+  });
+
+  it('applies a filter changed while a poll is in flight', async () => {
+    const seenFilters = [];
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const dash = createDashboard(baseConfig({ filter: 'org:old' }), {
+      fetchDashboardData: async (filter) => {
+        seenFilters.push(filter);
+        await gate;
+        return baseData({ review: [makePr(filter === 'org:new' ? 'bob' : 'alice', 1)] });
+      },
+      notifier: { notifyEvents() { throw new Error('unexpected notification'); } },
+      logger: silent,
+    });
+    const slowPoll = dash.poll();
+    const saving = dash.updateSettings({ filter: 'org:new' });
+    release();
+    const [, { state }] = await Promise.all([slowPoll, saving]);
+    assert.deepEqual(seenFilters, ['org:old', 'org:new']);
+    assert.equal(state.review[0].author, 'bob');
+  });
+
+  it('retries sooner after a network failure, without outpacing a rate-limit backoff', async () => {
+    let code = 'gh-network';
+    const dash = createDashboard(baseConfig(), {
+      fetchDashboardData: async () => {
+        if (code) throw Object.assign(new Error(code), { code });
+        return baseData();
+      },
+      logger: silent,
+    });
+    const nextDelay = async () => { await dash.poll(); return dash.getState().pollSeconds; };
+    assert.deepEqual([await nextDelay(), await nextDelay(), await nextDelay(), await nextDelay(), await nextDelay()], [15, 30, 60, 120, 120]);
+    code = null;
+    assert.equal(await nextDelay(), 120);
+    code = 'gh-timeout';
+    assert.equal(await nextDelay(), 15);
+    code = 'gh-failed';
+    assert.equal(await nextDelay(), 120);
+    code = 'gh-rate-limit';
+    assert.equal(await nextDelay(), 240);
+    code = 'gh-network';
+    assert.equal(await nextDelay(), 240);
+  });
+
+  it('applies nothing when the config file cannot be saved', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prd-bad-'));
+    const configFile = path.join(dir, 'config.json');
+    const broken = '{ "filter": "org:acme", }';
+    fs.writeFileSync(configFile, broken, 'utf8');
+    try {
+      const dash = createDashboard(baseConfig({ following: ['alice'] }), {
+        fetchDashboardData: async () => baseData(), fetchFollowingPrs: async () => ({ prs: [], total: 0 }), configFile, logger: silent,
+      });
+      const refused = (err) => err.statusCode === 409;
+      await assert.rejects(() => dash.updateSettings({ staleDays: 9 }), refused);
+      await assert.rejects(() => dash.updateFollowing({ action: 'add', login: 'bob' }), refused);
+      await assert.rejects(() => dash.updateFollowing({ action: 'remove', login: 'alice' }), refused);
+      await dash.poll();
+      assert.equal(dash.getSettings().staleDays, 3);
+      assert.deepEqual(dash.getState().following, ['alice']);
+      assert.equal(fs.readFileSync(configFile, 'utf8'), broken);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('exposes how many followed PRs exist beyond the loaded ones', async () => {
+    const dash = createDashboard(baseConfig({ following: ['alice'] }), {
+      fetchDashboardData: async () => baseData({ followingPrs: [makePr('alice', 1)], followingTotal: 130 }),
+      logger: silent,
+    });
+    await dash.poll();
+    assert.equal(dash.getState().followingTotal, 130);
   });
 });

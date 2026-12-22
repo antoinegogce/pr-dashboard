@@ -10,6 +10,7 @@ const {
   classifyGhError,
   runGh,
   fetchDashboardData,
+  fetchFollowingPrs,
 } = require('../lib/github');
 
 describe('analyze', () => {
@@ -125,6 +126,28 @@ describe('failedChecks', () => {
     ]);
   });
 
+  it('keeps a failing job visible when another workflow has a passing job with the same name', () => {
+    const run = (workflow, conclusion, id, event = 'pull_request') => ({
+      __typename: 'CheckRun',
+      name: 'build',
+      conclusion,
+      detailsUrl: `https://example.com/run/${id}`,
+      checkSuite: { workflowRun: { event, workflow: { name: workflow } } },
+    });
+    const rollup = (...nodes) => ({ state: 'FAILURE', contexts: { nodes } });
+
+    assert.deepEqual(failedChecks(rollup(run('Backend', 'FAILURE', 1), run('Frontend', 'SUCCESS', 2))), [
+      { name: 'Backend / build', url: 'https://example.com/run/1' },
+    ]);
+    assert.deepEqual(failedChecks(rollup(run('Backend', 'FAILURE', 1, 'push'), run('Backend', 'SUCCESS', 2))), [
+      { name: 'Backend / build', url: 'https://example.com/run/1' },
+    ]);
+    // Same workflow and event: this is a rerun, so the success wins
+    assert.deepEqual(failedChecks(rollup(run('Backend', 'FAILURE', 1), run('Backend', 'SUCCESS', 2))), []);
+    // No ambiguity: the short name is enough
+    assert.deepEqual(failedChecks(rollup(run('Backend', 'FAILURE', 1))), [{ name: 'build', url: 'https://example.com/run/1' }]);
+  });
+
   it('drops non-http(s) URLs from check runs and status contexts', () => {
     const rollup = {
       state: 'FAILURE',
@@ -206,6 +229,14 @@ describe('gh typed errors', () => {
 
     const failed = classifyGhError(new Error('exit 1'), 'HTTP 502: Bad Gateway');
     assert.equal(failed.code, 'gh-failed');
+
+    const network = classifyGhError(new Error('exit 1'), 'error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com');
+    assert.equal(network.code, 'gh-network');
+
+    // execFile timeout: gh is killed and stderr is empty
+    const timeout = classifyGhError(Object.assign(new Error('Command failed: gh api graphql --input -'), { killed: true, signal: 'SIGTERM' }));
+    assert.equal(timeout.code, 'gh-timeout');
+    assert.match(timeout.message, /did not answer within 60s/);
   });
 
   it('rejects runGh with typed GhError when exec fails', async () => {
@@ -217,6 +248,20 @@ describe('gh typed errors', () => {
       () => runGh({ query: '{ viewer { login } }' }, { exec: fakeExec }),
       (err) => err.code === 'gh-missing',
     );
+  });
+
+  it('retries runGh once when the network is unreachable', async () => {
+    let calls = 0;
+    const offlineExec = (_cmd, _args, _opts, cb) => {
+      calls += 1;
+      cb(new Error('exit 1'), '', 'error connecting to api.github.com');
+      return { stdin: { end() {} } };
+    };
+    await assert.rejects(
+      () => runGh({ query: '{ viewer { login } }' }, { exec: offlineExec, retryDelayMs: 5 }),
+      (err) => err.code === 'gh-network',
+    );
+    assert.equal(calls, 2);
   });
 
   it('retries runGh once on transient HTTP 502 errors', async () => {
@@ -255,7 +300,7 @@ describe('fetchDashboardData following query', () => {
     assert.deepEqual(res.followingPrs, []);
   });
 
-  it('runs the 4th following query with author qualifiers and keeps duplicates', async () => {
+  it('lists followed PR IDs with author qualifiers, then loads their details and keeps duplicates', async () => {
     const calls = [];
     const prNode = {
       id: 'PR_99',
@@ -278,15 +323,19 @@ describe('fetchDashboardData following query', () => {
     };
     const runner = async (payload) => {
       calls.push(payload);
+      if (payload.variables.ids) return { data: { nodes: [prNode] } };
       const q = payload.variables.q;
       if (q.includes('author:@me')) return emptySearch(true);
-      if (q.includes('review-requested:@me') || q.includes('author:alice')) {
+      if (q.includes('author:alice')) return { data: { search: { issueCount: 1, nodes: [{ id: prNode.id }] } } };
+      if (q.includes('review-requested:@me')) {
         return { data: { search: { nodes: [prNode] } } };
       }
       return emptySearch(false);
     };
     const res = await fetchDashboardData('org:acme', { runner, following: ['alice', 'bob'] });
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, 5);
+    assert.deepEqual(calls[4].variables.ids, ['PR_99']);
+    assert.equal(res.followingTotal, 1);
     assert.ok(calls[3].variables.q.includes('author:alice author:bob org:acme'));
     assert.equal(res.review.length, 1);
     assert.equal(res.followingPrs.length, 1);
@@ -294,5 +343,46 @@ describe('fetchDashboardData following query', () => {
     assert.equal(res.followingPrs[0].category, 'ready');
     assert.equal(res.followingPrs[0].unresolved, 1);
     assert.deepEqual(res.followingPrs[0].reviewers, ['alex']);
+  });
+
+  // 74 followed PRs on GitHub: more than one page of details
+  const followingRunner = ({ count, issueCount = count, failBatch = () => false }) => {
+    const batches = [];
+    const runner = async ({ variables: { ids } }) => {
+      if (!ids) return { data: { search: { issueCount, nodes: Array.from({ length: count }, (_, i) => ({ id: `PR_${i}` })) } } };
+      batches.push(ids);
+      if (failBatch(batches.length)) throw new Error('HTTP 502');
+      return {
+        data: {
+          nodes: ids.map((id) => ({
+            id, url: `https://example.com/acme/web-app/pull/${id}`, number: 1, title: id, repository: { nameWithOwner: 'acme/web-app' }, author: { login: 'alice' },
+          })),
+        },
+      };
+    };
+    return { runner, batches };
+  };
+
+  it('loads every followed PR in small batches', async () => {
+    const { runner, batches } = followingRunner({ count: 74 });
+    const res = await fetchFollowingPrs('', ['alice'], { runner });
+    assert.equal(res.prs.length, 74);
+    assert.equal(new Set(res.prs.map((p) => p.id)).size, 74);
+    assert.equal(res.total, 74);
+    assert.equal(res.error, null);
+    assert.ok(batches.length > 1 && batches.every((b) => b.length <= 10));
+  });
+
+  it('reports how many followed PRs exist when some could not be loaded', async () => {
+    const capped = await fetchFollowingPrs('', ['alice'], followingRunner({ count: 100, issueCount: 130 }));
+    assert.equal(capped.prs.length, 100);
+    assert.equal(capped.total, 130);
+
+    const partial = await fetchFollowingPrs('', ['alice'], followingRunner({ count: 25, failBatch: (n) => n === 2 }));
+    assert.equal(partial.prs.length, 15);
+    assert.equal(partial.total, 25);
+    assert.equal(partial.error, 'HTTP 502');
+
+    await assert.rejects(() => fetchFollowingPrs('', ['alice'], followingRunner({ count: 25, failBatch: () => true })), /HTTP 502/);
   });
 });

@@ -2,7 +2,8 @@
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
-const { diff, goneEvents } = require('../lib/events');
+const { diff, settleMergeability, goneEvents } = require('../lib/events');
+const { analyze } = require('../lib/github');
 
 function pr(overrides = {}) {
   return {
@@ -28,6 +29,49 @@ function snap({ mine = [], review = [], reReview = [] } = {}) {
     reReview: new Set(reReview.map((p) => p.url)),
   };
 }
+
+describe('settleMergeability', () => {
+  const mk = (overrides = {}) => {
+    const p = pr({ headOid: 'sha-1', ci: 'SUCCESS', isDraft: false, reviewDecision: 'APPROVED', mergeable: 'MERGEABLE', mergeState: 'CLEAN', ...overrides });
+    return { ...p, ...analyze(p) };
+  };
+  const UNKNOWN = { mergeable: 'UNKNOWN', mergeState: 'UNKNOWN' };
+  const CONFLICT = { mergeable: 'CONFLICTING', mergeState: 'DIRTY' };
+
+  // Runs successive polls of a single PR and returns the messages and final category.
+  const play = (...polls) => {
+    let prev = null;
+    const messages = [];
+    for (const p of polls) {
+      const { mine, unsettled } = settleMergeability(prev, [p]);
+      messages.push(...diff(prev, { mine, review: [], reReview: [] }, 'en').map((e) => e.message));
+      prev = { ...snap({ mine }), unsettled };
+    }
+    return { messages, category: [...prev.mine.values()][0].category };
+  };
+
+  it('does not notify again when GitHub recomputes mergeability', () => {
+    assert.deepEqual(play(mk(), mk(UNKNOWN), mk()), { messages: [], category: 'ready' });
+    assert.deepEqual(play(mk(CONFLICT), mk(UNKNOWN), mk(UNKNOWN), mk(CONFLICT)), { messages: [], category: 'fix' });
+    assert.equal(play(mk(), mk(UNKNOWN)).category, 'ready');
+  });
+
+  it('does not notify when mergeability was still unknown at startup', () => {
+    assert.deepEqual(play(mk(UNKNOWN), mk()).messages, []);
+    assert.deepEqual(play(mk(UNKNOWN), mk(UNKNOWN), mk(CONFLICT)).messages, []);
+  });
+
+  it('still notifies real changes seen through an UNKNOWN poll', () => {
+    assert.deepEqual(play(mk(), mk(UNKNOWN), mk(CONFLICT)).messages, ['Needs attention: Merge conflicts']);
+    assert.deepEqual(play(mk(CONFLICT), mk({ ...UNKNOWN, headOid: 'sha-2' }), mk({ headOid: 'sha-2' })).messages, ['Ready to merge']);
+    assert.deepEqual(play(mk({ ...UNKNOWN, ci: 'PENDING' }), mk()).messages, ['Ready to merge']);
+  });
+
+  it('does not keep a PR ready when its checks or reviews changed', () => {
+    assert.equal(play(mk(), mk({ ...UNKNOWN, ci: 'PENDING' })).category, 'waiting');
+    assert.equal(play(mk(), mk({ ...UNKNOWN, reviewDecision: 'REVIEW_REQUIRED' })).category, 'waiting');
+  });
+});
 
 describe('diff', () => {
   it('returns no events on initial poll (prev is null)', () => {

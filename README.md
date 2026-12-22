@@ -191,7 +191,7 @@ node server.js test-notify
 
 ## Limits
 
-- Fetches up to **50** of your own open PRs (`author:@me`) and up to **30** PRs for each of the other two lists (`review-requested:@me` and `reviewed-by:@me`). Use `filter` / `PRD_FILTER` (e.g. `org:acme`) if you need to scope results.
+- Fetches up to **50** of your own open PRs (`author:@me`) and up to **30** PRs for each of the other two lists (`review-requested:@me` and `reviewed-by:@me`). *Following* loads up to **100** PRs, most recently updated first, and its title shows how many were not loaded. Use `filter` / `PRD_FILTER` (e.g. `org:acme`) if you need to scope results.
 - Keeps the 50 most recent activity events in memory (reset on restart).
 
 ## Uninstalling

@@ -26,8 +26,8 @@ const UI = {
     rereviewTitle: (n) => `Needs re-review (${n})`,
     rereviewEmpty: 'No new commits on PRs you reviewed.',
     mineTitle: (n) => `My PRs (${n})`,
-    followingTitle: (prs, users) => (users
-      ? `Following (${prs} PR${prs === 1 ? '' : 's'} · ${users} ${users === 1 ? 'person' : 'people'})`
+    followingTitle: (prs, users, hidden) => (users
+      ? `Following (${prs} PR${prs === 1 ? '' : 's'} · ${users} ${users === 1 ? 'person' : 'people'}${hidden > 0 ? ` · ${hidden} not loaded` : ''})`
       : 'Following (0)'),
     followingPlaceholder: '@username',
     followingInputLabel: 'GitHub username to follow',
@@ -202,8 +202,8 @@ const UI = {
     rereviewTitle: (n) => `À re-reviewer (${n})`,
     rereviewEmpty: 'Aucun nouveau commit sur les PR que tu as reviewées.',
     mineTitle: (n) => `Mes PR (${n})`,
-    followingTitle: (prs, users) => (users
-      ? `Personnes suivies (${prs} PR · ${users})`
+    followingTitle: (prs, users, hidden) => (users
+      ? `Personnes suivies (${prs} PR · ${users}${hidden > 0 ? ` · ${hidden} non chargée${hidden > 1 ? 's' : ''}` : ''})`
       : 'Personnes suivies (0)'),
     followingPlaceholder: '@utilisateur',
     followingInputLabel: 'Compte GitHub à suivre',
@@ -1250,7 +1250,9 @@ function render(s) {
     ? repoFollowingPrs.filter((p) => String(p.author || '').toLowerCase() === selectedFollowUser)
     : repoFollowingPrs;
 
-  document.getElementById('following-title').textContent = t.followingTitle(repoFollowingPrs.length, followedUsers.length);
+  const loadedFollowing = (s.followingPrs || []).length;
+  const followingHidden = Math.max(0, (s.followingTotal ?? loadedFollowing) - loadedFollowing);
+  document.getElementById('following-title').textContent = t.followingTitle(repoFollowingPrs.length, followedUsers.length, followingHidden);
   document.getElementById('following-tags').replaceChildren(...followedUsers.map((u) => {
     const active = selectedFollowUser === u;
     const count = countByUser.get(u) || 0;

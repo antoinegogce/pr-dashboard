@@ -259,4 +259,31 @@ describe('config', () => {
       tmp.cleanup();
     }
   });
+
+  it('refuses to save over a config file it cannot parse, and leaves it untouched', () => {
+    for (const broken of ['{ "filter": "org:acme", "following": ["alice"], }', '["not", "an", "object"]', 'null']) {
+      const tmp = makeTempConfig(broken);
+      try {
+        assert.throws(
+          () => saveConfigPatch(tmp.file, { staleDays: 5 }),
+          (err) => err.statusCode === 409 && err.message.includes(tmp.file),
+        );
+        assert.equal(fs.readFileSync(tmp.file, 'utf8'), broken);
+      } finally {
+        tmp.cleanup();
+      }
+    }
+  });
+
+  it('still saves when the config file is missing or empty', () => {
+    for (const content of [undefined, '', ' \n']) {
+      const tmp = makeTempConfig(content);
+      try {
+        saveConfigPatch(tmp.file, { staleDays: 5 });
+        assert.deepEqual(JSON.parse(fs.readFileSync(tmp.file, 'utf8')), { staleDays: 5 });
+      } finally {
+        tmp.cleanup();
+      }
+    }
+  });
 });
